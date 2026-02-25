@@ -1,0 +1,21 @@
+{% extends "base.html" %}
+
+{% block title %}Панель оператора MAX{% endblock %}
+
+{% block content %}
+<h1>Панель оператора MAX</h1>
+<p>Чат ID: {{ group_chat_id }}</p>
+
+<div class="messages-container">
+    <div class="messages-header">
+        <h2>Последние сообщения</h2>
+        <div>
+            <span class="refresh-indicator">Ручное обновление</span>
+            <button type="button" onclick="loadMessages()" class="btn btn-primary">Обновить</button>
+        </div>
+    </div>
+    <div id="messages-list" class="messages-list">
+        <div class="loading">Загрузка сообщений...</div>
+    </div>
+</div>
+{% endblock %}
