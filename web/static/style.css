@@ -1,6 +1,5 @@
 /* web/static/style.css */
 
-/* ===== Базовые стили ===== */
 * {
     margin: 0;
     padding: 0;
@@ -29,7 +28,281 @@ h1 {
     padding-bottom: 10px;
 }
 
-/* ===== Компонент Toast (уведомления) ===== */
+/* Поиск */
+.search-container {
+    margin-bottom: 20px;
+}
+
+.search-input {
+    width: 100%;
+    padding: 10px 15px;
+    border: 1px solid #ddd;
+    border-radius: 4px;
+    font-size: 14px;
+    transition: border-color 0.2s;
+}
+
+.search-input:focus {
+    outline: none;
+    border-color: #3498db;
+    box-shadow: 0 0 0 2px rgba(52, 152, 219, 0.1);
+}
+
+/* Контейнер сообщений */
+.messages-container {
+    background: white;
+    border-radius: 8px;
+    box-shadow: 0 2px 10px rgba(0, 0, 0, 0.1);
+    overflow: hidden;
+}
+
+.messages-header {
+    background: #f8f9fa;
+    padding: 15px 20px;
+    border-bottom: 1px solid #dee2e6;
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+}
+
+.messages-header h2 {
+    font-size: 18px;
+    font-weight: 500;
+    color: #495057;
+}
+
+.header-controls {
+    display: flex;
+    gap: 10px;
+    align-items: center;
+}
+
+.refresh-indicator {
+    color: #6c757d;
+    font-size: 14px;
+}
+
+.messages-list {
+    max-height: 600px;
+    overflow-y: auto;
+    padding: 10px;
+}
+
+/* Элемент сообщения */
+.message-item {
+    border: 1px solid #e9ecef;
+    border-radius: 6px;
+    margin-bottom: 10px;
+    padding: 15px;
+    background: white;
+    transition: box-shadow 0.2s;
+}
+
+.message-item:hover {
+    box-shadow: 0 2px 8px rgba(0, 0, 0, 0.1);
+}
+
+.message-item.replied {
+    border-left: 4px solid #4CAF50;
+    background-color: #f9fff9;
+}
+
+.message-header {
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    margin-bottom: 8px;
+    font-size: 14px;
+}
+
+.message-author {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    font-weight: 600;
+    color: #2c3e50;
+}
+
+/* Аватарки */
+.avatar, .avatar-placeholder {
+    width: 32px;
+    height: 32px;
+    border-radius: 50%;
+    object-fit: cover;
+}
+
+.avatar-placeholder {
+    background-color: #3498db;
+    color: white;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    font-weight: 600;
+    font-size: 14px;
+    text-transform: uppercase;
+}
+
+.message-time {
+    color: #6c757d;
+    font-size: 12px;
+    cursor: help;
+    border-bottom: 1px dotted #6c757d;
+}
+
+.message-text {
+    font-size: 15px;
+    margin-bottom: 10px;
+    word-wrap: break-word;
+    white-space: pre-wrap;
+    max-height: 200px;
+    overflow-y: auto;
+    padding-right: 5px;
+}
+
+.message-text::-webkit-scrollbar {
+    width: 4px;
+}
+
+.message-text::-webkit-scrollbar-track {
+    background: #f1f1f1;
+}
+
+.message-text::-webkit-scrollbar-thumb {
+    background: #888;
+    border-radius: 2px;
+}
+
+.message-actions {
+    display: flex;
+    gap: 10px;
+}
+
+.reply-indicator {
+    font-size: 12px;
+    color: #4CAF50;
+    margin-top: 8px;
+    padding-top: 8px;
+    border-top: 1px dashed #ccc;
+}
+
+/* Кнопки */
+.btn {
+    padding: 6px 12px;
+    border: none;
+    border-radius: 4px;
+    font-size: 13px;
+    font-weight: 500;
+    cursor: pointer;
+    transition: all 0.2s;
+}
+
+.btn-primary {
+    background-color: #3498db;
+    color: white;
+}
+
+.btn-primary:hover {
+    background-color: #2980b9;
+}
+
+.btn-secondary {
+    background-color: #6c757d;
+    color: white;
+}
+
+.btn-secondary:hover {
+    background-color: #5a6268;
+}
+
+.btn-success {
+    background-color: #28a745;
+    color: white;
+}
+
+.btn-success:hover {
+    background-color: #218838;
+}
+
+.btn:disabled {
+    opacity: 0.6;
+    cursor: not-allowed;
+}
+
+/* Форма ответа */
+.reply-form {
+    margin-top: 10px;
+    padding: 15px;
+    background-color: #f8f9fa;
+    border-radius: 6px;
+    border-left: 3px solid #3498db;
+}
+
+.reply-form textarea {
+    width: 100%;
+    padding: 10px;
+    border: 1px solid #ced4da;
+    border-radius: 4px;
+    font-family: inherit;
+    font-size: 14px;
+    resize: vertical;
+    min-height: 80px;
+    margin-bottom: 10px;
+}
+
+.reply-form textarea:focus {
+    outline: none;
+    border-color: #3498db;
+    box-shadow: 0 0 0 2px rgba(52, 152, 219, 0.25);
+}
+
+.reply-form-actions {
+    display: flex;
+    gap: 10px;
+    justify-content: flex-end;
+}
+
+/* Индикатор загрузки */
+.loading {
+    text-align: center;
+    padding: 30px;
+    color: #6c757d;
+}
+
+.loading::after {
+    content: '';
+    display: inline-block;
+    width: 20px;
+    height: 20px;
+    margin-left: 10px;
+    border: 2px solid #e9ecef;
+    border-top-color: #3498db;
+    border-radius: 50%;
+    animation: spinner 0.6s linear infinite;
+}
+
+@keyframes spinner {
+    to { transform: rotate(360deg); }
+}
+
+/* Сообщение об ошибке */
+.error-message {
+    background-color: #f8d7da;
+    color: #721c24;
+    padding: 12px;
+    border-radius: 4px;
+    margin: 10px 0;
+    border: 1px solid #f5c6cb;
+}
+
+/* Пустой список */
+.empty-message {
+    text-align: center;
+    padding: 40px;
+    color: #6c757d;
+    font-style: italic;
+}
+
+/* Уведомления */
 .toast {
     visibility: hidden;
     min-width: 300px;
@@ -89,210 +362,7 @@ h1 {
     background-color: #1565c0;
 }
 
-/* ===== Контейнер сообщений ===== */
-.messages-container {
-    background: white;
-    border-radius: 8px;
-    box-shadow: 0 2px 10px rgba(0, 0, 0, 0.1);
-    overflow: hidden;
-}
-
-.messages-header {
-    background: #f8f9fa;
-    padding: 15px 20px;
-    border-bottom: 1px solid #dee2e6;
-    display: flex;
-    justify-content: space-between;
-    align-items: center;
-}
-
-.messages-header h2 {
-    font-size: 18px;
-    font-weight: 500;
-    color: #495057;
-}
-
-.refresh-indicator {
-    color: #6c757d;
-    font-size: 14px;
-}
-
-.messages-list {
-    max-height: 600px;
-    overflow-y: auto;
-    padding: 10px;
-}
-
-/* ===== Элемент сообщения ===== */
-.message-item {
-    border: 1px solid #e9ecef;
-    border-radius: 6px;
-    margin-bottom: 10px;
-    padding: 15px;
-    background: white;
-    transition: box-shadow 0.2s;
-}
-
-.message-item:hover {
-    box-shadow: 0 2px 8px rgba(0, 0, 0, 0.1);
-}
-
-.message-header {
-    display: flex;
-    justify-content: space-between;
-    align-items: center;
-    margin-bottom: 8px;
-    font-size: 14px;
-}
-
-.message-author {
-    font-weight: 600;
-    color: #2c3e50;
-}
-
-.message-time {
-    color: #6c757d;
-    font-size: 12px;
-}
-
-.message-text {
-    font-size: 15px;
-    margin-bottom: 10px;
-    word-wrap: break-word;
-}
-
-.message-actions {
-    display: flex;
-    gap: 10px;
-}
-
-/* ===== Кнопки ===== */
-.btn {
-    padding: 6px 12px;
-    border: none;
-    border-radius: 4px;
-    font-size: 13px;
-    font-weight: 500;
-    cursor: pointer;
-    transition: background-color 0.2s;
-}
-
-.btn-primary {
-    background-color: #3498db;
-    color: white;
-}
-
-.btn-primary:hover {
-    background-color: #2980b9;
-}
-
-.btn-secondary {
-    background-color: #6c757d;
-    color: white;
-}
-
-.btn-secondary:hover {
-    background-color: #5a6268;
-}
-
-.btn-success {
-    background-color: #28a745;
-    color: white;
-}
-
-.btn-success:hover {
-    background-color: #218838;
-}
-
-.btn-danger {
-    background-color: #dc3545;
-    color: white;
-}
-
-.btn-danger:hover {
-    background-color: #c82333;
-}
-
-.btn:disabled {
-    opacity: 0.6;
-    cursor: not-allowed;
-}
-
-/* ===== Форма ответа ===== */
-.reply-form {
-    margin-top: 10px;
-    padding: 15px;
-    background-color: #f8f9fa;
-    border-radius: 6px;
-    border-left: 3px solid #3498db;
-}
-
-.reply-form textarea {
-    width: 100%;
-    padding: 10px;
-    border: 1px solid #ced4da;
-    border-radius: 4px;
-    font-family: inherit;
-    font-size: 14px;
-    resize: vertical;
-    min-height: 80px;
-    margin-bottom: 10px;
-}
-
-.reply-form textarea:focus {
-    outline: none;
-    border-color: #3498db;
-    box-shadow: 0 0 0 2px rgba(52, 152, 219, 0.25);
-}
-
-.reply-form-actions {
-    display: flex;
-    gap: 10px;
-    justify-content: flex-end;
-}
-
-/* ===== Индикатор загрузки ===== */
-.loading {
-    text-align: center;
-    padding: 30px;
-    color: #6c757d;
-}
-
-.loading::after {
-    content: '';
-    display: inline-block;
-    width: 20px;
-    height: 20px;
-    margin-left: 10px;
-    border: 2px solid #e9ecef;
-    border-top-color: #3498db;
-    border-radius: 50%;
-    animation: spinner 0.6s linear infinite;
-}
-
-@keyframes spinner {
-    to { transform: rotate(360deg); }
-}
-
-/* ===== Сообщение об ошибке ===== */
-.error-message {
-    background-color: #f8d7da;
-    color: #721c24;
-    padding: 12px;
-    border-radius: 4px;
-    margin: 10px 0;
-    border: 1px solid #f5c6cb;
-}
-
-/* ===== Пустой список ===== */
-.empty-message {
-    text-align: center;
-    padding: 40px;
-    color: #6c757d;
-    font-style: italic;
-}
-
-/* ===== Адаптивность ===== */
+/* Адаптивность */
 @media (max-width: 768px) {
     .container {
         padding: 10px;
@@ -310,5 +380,10 @@ h1 {
 
     .btn {
         width: 100%;
+    }
+
+    .header-controls {
+        flex-direction: column;
+        align-items: flex-end;
     }
 }

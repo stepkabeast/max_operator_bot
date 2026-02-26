@@ -2,40 +2,61 @@
 
 const OPERATOR_SECRET = prompt("Введите секретный ключ оператора:");
 const messagesDiv = document.getElementById('messages-list');
-const toastDiv = document.getElementById('toast');
-
-function showToast(text, isError = false) {
-    toastDiv.textContent = text;
-    toastDiv.style.backgroundColor = isError ? '#f44336' : '#333';
-    toastDiv.className = 'toast show';
-    setTimeout(() => { toastDiv.className = 'toast'; }, 3000);
-}
 
 async function loadMessages() {
     try {
-        const res = await fetch('/api/messages');
+        console.log('Запрос к /api/messages...');
+        const res = await fetch('/api/messages?limit=50');
+        console.log('Статус ответа:', res.status);
+
+        if (!res.ok) {
+            throw new Error(`HTTP error! status: ${res.status}`);
+        }
+
         const messages = await res.json();
+        console.log('Получены сообщения:', messages);
+
+        if (messages.length === 0) {
+            messagesDiv.innerHTML = '<div class="empty-message">Нет сообщений</div>';
+            return;
+        }
+
         renderMessages(messages);
     } catch (e) {
-        showToast('Ошибка загрузки сообщений', true);
+        console.error('Ошибка:', e);
+        // Показываем ошибку прямо на странице
+        messagesDiv.innerHTML = `<div class="error-message">Ошибка загрузки: ${e.message}</div>`;
     }
 }
 
 function renderMessages(messages) {
     if (!messagesDiv) return;
 
-    messagesDiv.innerHTML = messages.map(msg => `
-        <div class="message" data-id="${msg.id}">
-            <strong>${escapeHtml(msg.user_name)}</strong> [${new Date(msg.timestamp).toLocaleTimeString()}]: 
-            ${escapeHtml(msg.text)}
-            <button type="button" onclick="showReplyForm('${msg.id}')">Ответить</button>
+    messagesDiv.innerHTML = messages.map(msg => {
+        const time = new Date(msg.timestamp).toLocaleTimeString();
+
+        return `
+        <div class="message-item" data-id="${msg.id}">
+            <div class="message-header">
+                <div class="message-author">
+                    <div class="avatar-placeholder">${msg.user_name.charAt(0)}</div>
+                    <span>${escapeHtml(msg.user_name)}</span>
+                </div>
+                <span class="message-time">${time}</span>
+            </div>
+            <div class="message-text">${escapeHtml(msg.text)}</div>
+            <div class="message-actions">
+                <button type="button" class="btn btn-primary" onclick="showReplyForm('${msg.id}')">Ответить</button>
+            </div>
             <div id="reply-${msg.id}" class="reply-form" style="display:none;">
                 <textarea id="text-${msg.id}" placeholder="Введите ответ..."></textarea>
-                <button type="button" onclick="sendReply('${msg.id}')">Отправить</button>
-                <button type="button" onclick="hideReplyForm('${msg.id}')">Отмена</button>
+                <div class="reply-form-actions">
+                    <button type="button" class="btn btn-success" onclick="sendReply('${msg.id}')">Отправить</button>
+                    <button type="button" class="btn btn-secondary" onclick="hideReplyForm('${msg.id}')">Отмена</button>
+                </div>
             </div>
         </div>
-    `).join('');
+    `}).join('');
 }
 
 function escapeHtml(unsafe) {
@@ -49,7 +70,6 @@ function escapeHtml(unsafe) {
 }
 
 window.showReplyForm = function(messageId) {
-    event?.preventDefault();
     const form = document.getElementById(`reply-${messageId}`);
     if (form) {
         form.style.display = 'block';
@@ -58,7 +78,6 @@ window.showReplyForm = function(messageId) {
 };
 
 window.hideReplyForm = function(messageId) {
-    event?.preventDefault();
     const form = document.getElementById(`reply-${messageId}`);
     if (form) {
         form.style.display = 'none';
@@ -67,18 +86,16 @@ window.hideReplyForm = function(messageId) {
 };
 
 window.sendReply = async function(messageId) {
-    event?.preventDefault();
-
     const textarea = document.getElementById(`text-${messageId}`);
     const text = textarea.value.trim();
 
     if (!text) {
-        showToast('Текст ответа не может быть пустым', true);
+        alert('Текст ответа не может быть пустым');
         return;
     }
 
     if (!OPERATOR_SECRET) {
-        showToast('Не указан секретный ключ', true);
+        alert('Не указан секретный ключ');
         return;
     }
 
@@ -96,25 +113,21 @@ window.sendReply = async function(messageId) {
         });
 
         if (res.ok) {
-            showToast('Ответ отправлен!');
+            alert('Ответ отправлен!');
             hideReplyForm(messageId);
             textarea.value = '';
-            // После отправки обновляем сообщения
             loadMessages();
         } else {
             const data = await res.json();
-            showToast(`Ошибка: ${data.detail || 'Неизвестная ошибка'}`, true);
+            alert(`Ошибка: ${data.detail || 'Неизвестная ошибка'}`);
         }
     } catch (e) {
-        showToast('Ошибка сети', true);
+        alert('Ошибка сети: ' + e.message);
     }
 };
 
-// Заглушка для favicon
-const link = document.createElement('link');
-link.rel = 'icon';
-link.href = 'data:image/x-icon;base64,AAABAAEAEBACAAEAAQCwAAAAFgAAACgAAAAQAAAAIAAAAAEAAQAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAP///wAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA';
-document.head.appendChild(link);
-
-// Первая загрузка
+// Загружаем сообщения
 loadMessages();
+
+// Добавляем кнопку ручного обновления
+window.loadMessages = loadMessages;
