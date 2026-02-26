@@ -12,8 +12,7 @@
         {% block content %}{% endblock %}
     </div>
 
-    {# Подключаем компонент toast #}
-    {% include "toast.html" %}
+    <div id="toast" class="toast"></div>
 
     <script src="/static/script.js"></script>
     {% block extra_js %}{% endblock %}
