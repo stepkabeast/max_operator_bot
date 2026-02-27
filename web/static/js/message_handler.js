@@ -71,17 +71,28 @@ class MessageManager {
                 return true;
             }
 
-            // При первой загрузке или смене чата - полная перерисовка
-            if (!this.messagesDiv.innerHTML || !this.selectedChatId || !this.messagesDiv.querySelector('[data-id]')) {
-                this.renderMessages(messages);
+            // Проверяем наличие сообщений с is_reply = true в текущем чате
+            const hasRepliedMessages = messages.filter(msg => msg.is_reply);
+            console.log("Сообщения, которые уже получили ответы", hasRepliedMessages)
+            
+            // Фильтруем сообщения с is_reply = 0 перед обработкой
+            const activeMessages = messages.filter(msg => !msg.is_reply);
+            console.log("Сообщения, которые пока ждут ответы", activeMessages)
+
+            
+            // При наличии отвеченных сообщений или при первой загрузке/смене чата - полная перерисовка
+            if (hasRepliedMessages || !this.messagesDiv.innerHTML || !this.selectedChatId || !this.messagesDiv.querySelector('[data-id]')) {
+                this.renderMessages(activeMessages);
+                console.log("Обновил список сообщений!")
             } else {
+                console.log("Определяем новые сообщения")
                 // Определяем новые сообщения
                 const existingMessageIds = new Set();
                 this.messagesDiv.querySelectorAll('[data-id]').forEach(el => {
                     existingMessageIds.add(el.dataset.id);
                 });
                 
-                const newMessages = messages.filter(msg => !existingMessageIds.has(msg.id.toString()));
+                const newMessages = messages.filter(msg => !existingMessageIds.has(msg.id.toString()) && !msg.is_reply);
                 
                 if (newMessages.length > 0) {
                     console.log(`Найдено ${newMessages.length} новых сообщений`);
@@ -214,7 +225,10 @@ class MessageManager {
      * @param {Array} newMessages - Массив новых сообщений
      */
     renderNewMessages(newMessages) {
-        if (!this.messagesDiv || newMessages.length === 0) return;
+        // Фильтруем отвеченные сообщения перед рендерингом
+        const messagesToRender = newMessages.filter(msg => !msg.is_reply);
+
+        if (!this.messagesDiv || messagesToRender.length === 0) return;
 
         // Группируем новые сообщения по chat_id только если не выбран конкретный чат
         if (!this.selectedChatId) {
@@ -240,8 +254,18 @@ class MessageManager {
                 if (chatGroup) {
                     // Чат уже существует, добавляем новые сообщения в начало
                     const chatMessagesContainer = chatGroup.querySelector('.chat-messages');
-                    const chatHtml = chatMessages.map(msg => {
+                    const chatHtml = messagesToRender.map(msg => {
                         const time = new Date(msg.timestamp).toLocaleTimeString();
+                        const repliedBadge = msg.is_reply ? '<span class="replied-badge">Отвечен</span>' : '';
+                        const replyButton = msg.is_reply ? '' : `<button type="button" class="btn btn-primary" onclick="window.messageManager.showReplyForm('${msg.id}')">Ответить</button>`;
+                        const replyForm = msg.is_reply ? '' : `
+                        <div id="reply-${msg.id}" class="reply-form" style="display:none;">
+                            <textarea id="text-${msg.id}" placeholder="Введите ответ..."></textarea>
+                            <div class="reply-form-actions">
+                                <button type="button" class="btn btn-success" onclick="window.messageManager.sendReply('${msg.id}')">Отправить</button>
+                                <button type="button" class="btn btn-secondary" onclick="window.messageManager.hideReplyForm('${msg.id}')">Отмена</button>
+                            </div>
+                        </div>`;
                         return `
                     <div class="message-item" data-id="${msg.id}">
                         <div class="message-header">
@@ -252,18 +276,12 @@ class MessageManager {
                             <span class="message-time">${time}</span>
                         </div>
                         <div class="message-text">${this.escapeHtml(msg.text)}</div>
+                        ${repliedBadge}
                         <div class="message-actions">
-                            <button type="button" class="btn btn-primary" onclick="window.messageManager.showReplyForm('${msg.id}')">Ответить</button>
+                            ${replyButton}
                         </div>
-                        <div id="reply-${msg.id}" class="reply-form" style="display:none;">
-                            <textarea id="text-${msg.id}" placeholder="Введите ответ..."></textarea>
-                            <div class="reply-form-actions">
-                                <button type="button" class="btn btn-success" onclick="window.messageManager.sendReply('${msg.id}')">Отправить</button>
-                                <button type="button" class="btn btn-secondary" onclick="window.messageManager.hideReplyForm('${msg.id}')">Отмена</button>
-                            </div>
-                        </div>
-                    </div>
-                `;
+                        ${replyForm}
+                    </div>`;
                     }).join('');
                     
                     chatMessagesContainer.insertAdjacentHTML('afterbegin', chatHtml);
@@ -275,8 +293,18 @@ class MessageManager {
                     }
                 } else {
                     // Создаем новый чат-группу
-                    const chatHtml = chatMessages.map(msg => {
+                    const chatHtml = messagesToRender.map(msg => {
                         const time = new Date(msg.timestamp).toLocaleTimeString();
+                        const repliedBadge = msg.is_reply ? '<span class="replied-badge">Отвечен</span>' : '';
+                        const replyButton = msg.is_reply ? '' : `<button type="button" class="btn btn-primary" onclick="window.messageManager.showReplyForm('${msg.id}')">Ответить</button>`;
+                        const replyForm = msg.is_reply ? '' : `
+                        <div id="reply-${msg.id}" class="reply-form" style="display:none;">
+                            <textarea id="text-${msg.id}" placeholder="Введите ответ..."></textarea>
+                            <div class="reply-form-actions">
+                                <button type="button" class="btn btn-success" onclick="window.messageManager.sendReply('${msg.id}')">Отправить</button>
+                                <button type="button" class="btn btn-secondary" onclick="window.messageManager.hideReplyForm('${msg.id}')">Отмена</button>
+                            </div>
+                        </div>`;
                         return `
                     <div class="message-item" data-id="${msg.id}">
                         <div class="message-header">
@@ -287,18 +315,12 @@ class MessageManager {
                             <span class="message-time">${time}</span>
                         </div>
                         <div class="message-text">${this.escapeHtml(msg.text)}</div>
+                        ${repliedBadge}
                         <div class="message-actions">
-                            <button type="button" class="btn btn-primary" onclick="window.messageManager.showReplyForm('${msg.id}')">Ответить</button>
+                            ${replyButton}
                         </div>
-                        <div id="reply-${msg.id}" class="reply-form" style="display:none;">
-                            <textarea id="text-${msg.id}" placeholder="Введите ответ..."></textarea>
-                            <div class="reply-form-actions">
-                                <button type="button" class="btn btn-success" onclick="window.messageManager.sendReply('${msg.id}')">Отправить</button>
-                                <button type="button" class="btn btn-secondary" onclick="window.messageManager.hideReplyForm('${msg.id}')">Отмена</button>
-                            </div>
-                        </div>
-                    </div>
-                `;
+                        ${replyForm}
+                    </div>`;
                     }).join('');
 
                     const newChatGroup = document.createElement('div');
@@ -354,6 +376,9 @@ class MessageManager {
      * @param {Array} messages - Массив сообщений
      */
     renderMessages(messages) {
+        // Фильтруем отвеченные сообщения перед рендерингом
+        const messagesToRender = messages.filter(msg => !msg.is_reply);
+
         // Сохраняем состояние открытых форм перед перерисовкой
         const openForms = new Map();
         document.querySelectorAll('.reply-form').forEach(form => {
@@ -385,7 +410,7 @@ class MessageManager {
 
             // Формируем HTML
             const html = sortedChats.map(([chatId, chatMessages]) => {
-                const chatHtml = chatMessages.map(msg => {
+                const chatHtml = messagesToRender.map(msg => {
                     const time = new Date(msg.timestamp).toLocaleTimeString();
                     return `
                 <div class="message-item" data-id="${msg.id}">
@@ -427,8 +452,18 @@ class MessageManager {
             this.messagesDiv.innerHTML = html;
         } else {
             // Отображаем сообщения выбранного чата
-            const html = messages.map(msg => {
+            const html = messagesToRender.map(msg => {
                 const time = new Date(msg.timestamp).toLocaleTimeString();
+                const repliedBadge = msg.is_reply ? '<span class="replied-badge">Отвечен</span>' : '';
+                const replyButton = msg.is_reply ? '' : `<button type="button" class="btn btn-primary" onclick="window.messageManager.showReplyForm('${msg.id}')">Ответить</button>`;
+                const replyForm = msg.is_reply ? '' : `
+                <div id="reply-${msg.id}" class="reply-form" style="display:none;">
+                    <textarea id="text-${msg.id}" placeholder="Введите ответ..."></textarea>
+                    <div class="reply-form-actions">
+                        <button type="button" class="btn btn-success" onclick="window.messageManager.sendReply('${msg.id}')">Отправить</button>
+                        <button type="button" class="btn btn-secondary" onclick="window.messageManager.hideReplyForm('${msg.id}')">Отмена</button>
+                    </div>
+                </div>`;
                 return `
             <div class="message-item" data-id="${msg.id}">
                 <div class="message-header">
@@ -439,18 +474,12 @@ class MessageManager {
                     <span class="message-time">${time}</span>
                 </div>
                 <div class="message-text">${this.escapeHtml(msg.text)}</div>
+                ${repliedBadge}
                 <div class="message-actions">
-                    <button type="button" class="btn btn-primary" onclick="window.messageManager.showReplyForm('${msg.id}')">Ответить</button>
+                    ${replyButton}
                 </div>
-                <div id="reply-${msg.id}" class="reply-form" style="display:none;">
-                    <textarea id="text-${msg.id}" placeholder="Введите ответ..."></textarea>
-                    <div class="reply-form-actions">
-                        <button type="button" class="btn btn-success" onclick="window.messageManager.sendReply('${msg.id}')">Отправить</button>
-                        <button type="button" class="btn btn-secondary" onclick="window.messageManager.hideReplyForm('${msg.id}')">Отмена</button>
-                    </div>
-                </div>
-            </div>
-        `;
+                ${replyForm}
+            </div>`;
             }).join('');
 
             this.messagesDiv.innerHTML = html;

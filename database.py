@@ -87,7 +87,7 @@ async def save_reply_message(original_message_id: str, reply_message_id: str, re
 async def get_recent_messages(limit: int = 50):
     async with aiosqlite.connect(DATABASE) as db:
         cursor = await db.execute("""
-            SELECT m.message_id, m.chat_id, m.user_name, m.text, m.timestamp, coalesce(cn.name, 'Чат ' || m.chat_id) as chat_name
+            SELECT m.message_id, m.chat_id, m.user_name, m.text, m.timestamp, coalesce(cn.name, 'Чат ' || m.chat_id) as chat_name, m.is_reply
             FROM messages m
             LEFT JOIN chat_names cn ON m.chat_id = cn.chat_id
             WHERE m.is_reply = 0
@@ -102,7 +102,8 @@ async def get_recent_messages(limit: int = 50):
                 "user_name": row[2],
                 "text": row[3],
                 "timestamp": row[4],
-                "chat_name": row[5]
+                "chat_name": row[5],
+                "is_reply": row[6]
             }
             for row in rows
         ]
@@ -115,8 +116,7 @@ async def get_all_chats():
             FROM messages m
             LEFT JOIN chat_names cn ON m.chat_id = cn.chat_id
             ORDER BY m.chat_id
-        """
-        )
+        """)
         rows = await cursor.fetchall()
         return [
             {
