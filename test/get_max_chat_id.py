@@ -2,7 +2,9 @@ import asyncio
 from maxapi import Bot, Dispatcher
 from maxapi.types import MessageCreated, Command
 
-BOT_TOKEN = "f9LHodD0cOLKCuyz2cYhO6dId7th-pGyF-hF9dqcLPQtTJDpy4TP_o7N4dLQRMKt-eORf-cifHG5Gy18RG1W"
+# Токен от бота для ФКР чата в MAX
+# BOT_TOKEN = "f9LHodD0cOLKCuyz2cYhO6dId7th-pGyF-hF9dqcLPQtTJDpy4TP_o7N4dLQRMKt-eORf-cifHG5Gy18RG1W"
+BOT_TOKEN="f9LHodD0cOLKCuyz2cYhO6dId7th-pGyF-hF9dqcLPQtTJDpy4TP_o7N4dLQRMKt-eORf-cifHG5Gy18RG1W"
 
 bot = Bot(token=BOT_TOKEN)
 dp = Dispatcher()

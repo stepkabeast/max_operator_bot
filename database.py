@@ -39,6 +39,7 @@ async def init_db():
 async def save_message(msg_data: dict):
     """Сохранение входящего сообщения"""
     async with aiosqlite.connect(DATABASE) as db:
+        # Сохраняем сообщение
         await db.execute("""
             INSERT OR IGNORE INTO messages 
             (message_id, chat_id, user_id, user_name, text, timestamp)
@@ -51,8 +52,23 @@ async def save_message(msg_data: dict):
             msg_data["text"],
             msg_data["timestamp"]
         ))
+        
+        # Сохраняем или обновляем название чата
+        chat_name = msg_data.get("chat_name", f"Чат {msg_data['chat_id']}")
+        if chat_name is None:
+            chat_name = f"Чат {msg_data['chat_id']}"
+            
+        await db.execute("""
+            INSERT OR REPLACE INTO chat_names 
+            (chat_id, name)
+            VALUES (?, ?)
+        """, (
+            msg_data["chat_id"],
+            chat_name
+        ))
+        
         await db.commit()
-        logger.debug(f"Saved message {msg_data['message_id']} from {msg_data['user_name']}")
+        logger.debug(f"Saved message {msg_data['message_id']} from {msg_data['user_name']} in chat {msg_data.get('chat_name', msg_data['chat_id'])}")
 
 async def save_reply_message(original_message_id: str, reply_message_id: str, reply_text: str):
     """Сохранение информации об ответе бота"""

@@ -8,10 +8,11 @@ from loguru import logger
 from maxapi import Bot, Dispatcher
 
 import app_config  # переименуем импорт
-from bot.handlers import handle_message
 from database import init_db
 from web.app import app as web_app
 from web.routes import get_bot as get_bot_dependency
+
+dp = Dispatcher()
 
 # Настройка логирования
 logger.remove()
@@ -22,9 +23,13 @@ Path("logs").mkdir(exist_ok=True)
 
 # Создаем глобальные объекты
 bot = Bot(token=app_config.BOT_TOKEN)
-dp = Dispatcher()
+logger.debug('Bot created')
 
-dp.message_created()(handle_message)
+# Регистрируем обработчики
+from bot.handlers import handle_message
+
+dp.message_created()(lambda event: handle_message(event, dp))
+
 
 # Переопределяем зависимость get_bot
 async def get_bot_override():
