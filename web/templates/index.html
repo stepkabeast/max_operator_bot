@@ -4,7 +4,7 @@
 
 {% block content %}
 <h1>Панель оператора MAX</h1>
-<p>Чат ID: {{ group_chat_id }}</p>
+<p id="chatHeader">Чат ID: <span id="currentChatId">-</span> (<span id="currentChatName">-</span>)</p>
 
 <div class="messages-container">
     <div class="messages-header">

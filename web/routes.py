@@ -4,7 +4,7 @@ from loguru import logger
 
 import app_config
 from models import ReplyRequest
-from database import get_recent_messages, get_message_by_id, save_reply_message
+from database import get_recent_messages, get_message_by_id, save_reply_message, get_all_chats
 
 router = APIRouter()
 
@@ -14,19 +14,27 @@ async def get_bot():
 @router.get("/")
 async def index(request: Request):
     templates = request.app.state.templates
+    chats = await get_all_chats()
     return templates.TemplateResponse(
         "index.html",
         {
             "request": request,
-            "group_chat_id": app_config.GROUP_CHAT_ID
+            "group_chat_id": app_config.GROUP_CHAT_ID,
+            "chats": chats
         }
     )
 
 @router.get("/api/messages")
-async def get_messages(limit: int = 50):
+async def get_messages(chat_id: int = None, limit: int = 50):
     try:
-        messages = await get_recent_messages(limit)
-        return JSONResponse(content=messages)
+        all_messages = await get_recent_messages(1000)  # Получаем больше сообщений для фильтрации
+        
+        # Фильтрация по chat_id, если он задан
+        filtered_messages = all_messages
+        if chat_id is not None:
+            filtered_messages = [msg for msg in all_messages if msg['chat_id'] == chat_id]
+            
+        return JSONResponse(content=filtered_messages[:limit])
     except Exception as e:
         logger.error(f"Error fetching messages: {e}")
         raise HTTPException(status_code=500, detail="Internal server error")
@@ -38,6 +46,7 @@ async def reply_message(
         request: Request,
         bot_instance=Depends(get_bot)
 ):
+    logger.info(f"Replying to message {reply.text}")
     secret = request.headers.get("X-Operator-Secret")
     if not secret or secret != app_config.OPERATOR_SECRET:
         raise HTTPException(status_code=403, detail="Invalid or missing secret")
@@ -78,8 +87,8 @@ async def reply_message(
                 text=reply.text
             )
 
-        # Получаем ID отправленного сообщения
-        message_id = "unknown"
+        message_id = None
+
         if hasattr(sent_message, 'message_id'):
             message_id = sent_message.message_id
         elif hasattr(sent_message, 'id'):
@@ -115,3 +124,13 @@ async def health_check():
             "group_chat_id": app_config.GROUP_CHAT_ID
         }
     )
+
+
+@router.get("/api/chats")
+async def get_chats():
+    try:
+        chats = await get_all_chats()
+        return JSONResponse(content=chats)
+    except Exception as e:
+        logger.error(f"Error fetching chats: {e}")
+        raise HTTPException(status_code=500, detail="Internal server error")

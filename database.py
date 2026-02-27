@@ -11,15 +11,24 @@ async def init_db():
         await db.execute("""
             CREATE TABLE IF NOT EXISTS messages (
                 id INTEGER PRIMARY KEY AUTOINCREMENT,
-                message_id TEXT UNIQUE,  -- Изменено с INTEGER на TEXT
+                message_id TEXT UNIQUE,
                 chat_id INTEGER NOT NULL,
                 user_id INTEGER NOT NULL,
                 user_name TEXT,
                 text TEXT,
                 timestamp DATETIME DEFAULT CURRENT_TIMESTAMP,
                 is_reply BOOLEAN DEFAULT 0,
-                reply_to_message_id TEXT,  -- Изменено с INTEGER на TEXT
+                reply_to_message_id TEXT,
                 reply_text TEXT
+            )
+        """)
+
+        # Таблица для хранения имен чатов
+        await db.execute("""
+            CREATE TABLE IF NOT EXISTS chat_names (
+                chat_id INTEGER PRIMARY KEY,
+                name TEXT NOT NULL,
+                updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
             )
         """)
 
@@ -62,20 +71,41 @@ async def save_reply_message(original_message_id: str, reply_message_id: str, re
 async def get_recent_messages(limit: int = 50):
     async with aiosqlite.connect(DATABASE) as db:
         cursor = await db.execute("""
-                                  SELECT message_id, user_name, text, timestamp
-                                  FROM messages
-                                  WHERE is_reply = 0
-                                  ORDER BY timestamp DESC -- DESC для новых сверху
-                                      LIMIT ?
-                                  """, (limit,))
+            SELECT m.message_id, m.chat_id, m.user_name, m.text, m.timestamp, coalesce(cn.name, 'Чат ' || m.chat_id) as chat_name
+            FROM messages m
+            LEFT JOIN chat_names cn ON m.chat_id = cn.chat_id
+            WHERE m.is_reply = 0
+            ORDER BY m.timestamp DESC
+        """,)
 
         rows = await cursor.fetchall()
         return [
             {
                 "id": row[0],
-                "user_name": row[1],
-                "text": row[2],
-                "timestamp": row[3]
+                "chat_id": row[1],
+                "user_name": row[2],
+                "text": row[3],
+                "timestamp": row[4],
+                "chat_name": row[5]
+            }
+            for row in rows
+        ]
+
+async def get_all_chats():
+     async with aiosqlite.connect(DATABASE) as db:
+        # Получаем все уникальные чаты с их именами
+        cursor = await db.execute("""
+            SELECT DISTINCT m.chat_id, COALESCE(cn.name, 'Чат ' || m.chat_id) as chat_name
+            FROM messages m
+            LEFT JOIN chat_names cn ON m.chat_id = cn.chat_id
+            ORDER BY m.chat_id
+        """
+        )
+        rows = await cursor.fetchall()
+        return [
+            {
+                "chat_id": row[0],
+                "chat_name": row[1]
             }
             for row in rows
         ]

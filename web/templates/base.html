@@ -9,7 +9,20 @@
 </head>
 <body>
     <div class="container">
-        {% block content %}{% endblock %}
+        <div class="sidebar">
+            <h3>Чаты</h3>
+            <div class="chats-list" id="chatsList">
+                {% for chat in chats %}
+                <div class="chat-item" data-chat-id="{{ chat.chat_id }}" data-chat-name="{{ chat.chat_name }}">
+                    {{ chat.chat_name }}
+                </div>
+                {% endfor %}
+            </div>
+        </div>
+        
+        <div class="main-content">
+            {% block content %}{% endblock %}
+        </div>
     </div>
 
     <div id="toast" class="toast"></div>
