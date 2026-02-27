@@ -10,8 +10,11 @@
     <div class="messages-header">
         <h2>Последние сообщения</h2>
         <div>
-            <span class="refresh-indicator">Ручное обновление</span>
-            <button type="button" onclick="loadMessages()" class="btn btn-primary">Обновить</button>
+            <label class="auto-update">
+                <input type="checkbox" id="autoUpdateToggle"> Автообновление
+            </label>
+            <span class="refresh-status" id="refreshStatus">Автообновление выключено</span>
+            <button type="button" onclick="messageManager.manualUpdate()" class="btn btn-primary">Обновить</button>
         </div>
     </div>
     <div id="messages-list" class="messages-list">
