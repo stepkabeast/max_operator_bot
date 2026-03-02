@@ -3,8 +3,48 @@
 // Импортируем MessageManager
 import './js/message_handler.js';
 
+// Функция для получения секретного ключа оператора с временным хранением
+function getOperatorSecret() {
+    const STORAGE_KEY = 'operator_secret';
+    const TIMESTAMP_KEY = 'operator_secret_timestamp';
+    const EXPIRY_MINUTES = 30;
+    
+    // Проверяем наличие ключа в sessionStorage
+    const storedSecret = sessionStorage.getItem(STORAGE_KEY);
+    const storedTimestamp = sessionStorage.getItem(TIMESTAMP_KEY);
+    
+    // Проверяем актуальность ключа
+    if (storedSecret && storedTimestamp) {
+        const now = new Date().getTime();
+        const timestamp = parseInt(storedTimestamp);
+        const diffMinutes = (now - timestamp) / (1000 * 60);
+        
+        if (diffMinutes < EXPIRY_MINUTES) {
+            console.log('Используем сохраненный ключ оператора');
+            return storedSecret;
+        } else {
+            // Ключ устарел, удаляем его
+            sessionStorage.removeItem(STORAGE_KEY);
+            sessionStorage.removeItem(TIMESTAMP_KEY);
+            console.log('Ключ оператора устарел, запрашиваем новый');
+        }
+    }
+    
+    // Запрашиваем ключ у пользователя
+    const secret = prompt("Введите секретный ключ оператора:");
+    
+    if (secret) {
+        // Сохраняем ключ и время его получения
+        sessionStorage.setItem(STORAGE_KEY, secret);
+        sessionStorage.setItem(TIMESTAMP_KEY, new Date().getTime().toString());
+        console.log('Ключ оператора сохранен на 30 минут');
+    }
+    
+    return secret;
+}
+
 // Получаем секретный ключ оператора
-window.OPERATOR_SECRET = prompt("Введите секретный ключ оператора:");
+window.OPERATOR_SECRET = getOperatorSecret();
 const chatsList = document.getElementById('chatsList');
 const currentChatIdSpan = document.getElementById('currentChatId');
 const currentChatNameSpan = document.getElementById('currentChatName');
