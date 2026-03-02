@@ -11,7 +11,7 @@ class MessageManager {
         this.selectedChatId = null;
         this.updateInterval = null;
         this.updateIntervalMs = 5000; // По умолчанию обновление каждые 5 секунд
-        this.isAutoUpdateEnabled = false;
+        this.isAutoUpdateEnabled = true;
         this.isLoading = false;
         this.lastFetchedAt = null;
         this.openReplyForms = new Map(); // Сохраняем состояние открытых форм

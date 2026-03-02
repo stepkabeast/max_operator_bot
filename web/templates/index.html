@@ -9,9 +9,9 @@
 <div class="messages-container">
     <div class="messages-header">
         <h2>Последние сообщения</h2>
-        <div>
+        <div hidden>
             <label class="auto-update">
-                <input type="checkbox" id="autoUpdateToggle"> Автообновление
+                <input type="checkbox" id="autoUpdateToggle" checked> Автообновление
             </label>
             <span class="refresh-status" id="refreshStatus">Автообновление выключено</span>
             <button type="button" onclick="messageManager.manualUpdate()" class="btn btn-primary">Обновить</button>

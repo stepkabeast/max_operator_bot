@@ -31,6 +31,11 @@ function initAutoUpdate() {
         });
     }
     
+    // Инициализация начального состояния
+    if (messageManager.isAutoUpdateEnabled && autoUpdateToggle) {
+        autoUpdateToggle.checked = true;
+    }
+    
     // Обновляем статус каждые 2 секунды
     setInterval(() => {
         if (messageManager.lastFetchedAt && refreshStatus) {
