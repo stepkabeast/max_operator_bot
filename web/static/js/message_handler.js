@@ -225,8 +225,10 @@ class MessageManager {
      * @param {Array} newMessages - Массив новых сообщений
      */
     renderNewMessages(newMessages) {
+        // Сортируем новые сообщения по убыванию времени (сначала новые)
+        const sortedNewMessages = newMessages.sort((a, b) => new Date(a.timestamp) - new Date(b.timestamp));
         // Фильтруем отвеченные сообщения перед рендерингом
-        const messagesToRender = newMessages.filter(msg => !msg.is_reply);
+        const messagesToRender = sortedNewMessages.filter(msg => !msg.is_reply);
 
         if (!this.messagesDiv || messagesToRender.length === 0) return;
 
@@ -284,7 +286,7 @@ class MessageManager {
                     </div>`;
                     }).join('');
                     
-                    chatMessagesContainer.insertAdjacentHTML('afterbegin', chatHtml);
+                    chatMessagesContainer.insertAdjacentHTML('beforeend', chatHtml);
                     
                     // Обновляем счетчик сообщений
                     const messageCount = chatGroup.querySelector('.message-count');
@@ -336,7 +338,7 @@ class MessageManager {
                 </div>
             `;
                     
-                    this.messagesDiv.prepend(newChatGroup);
+                    this.messagesDiv.appendChild(newChatGroup);
                 }
             });
         } else {
@@ -367,7 +369,7 @@ class MessageManager {
         `;
             }).join('');
 
-            this.messagesDiv.insertAdjacentHTML('afterbegin', html);
+            this.messagesDiv.insertAdjacentHTML('beforeend', html);
         }
     }
 
@@ -376,8 +378,10 @@ class MessageManager {
      * @param {Array} messages - Массив сообщений
      */
     renderMessages(messages) {
+        // Сортируем сообщения по убыванию времени (сначала новые)
+        const sortedMessages = messages.sort((a, b) => new Date(a.timestamp) - new Date(b.timestamp));
         // Фильтруем отвеченные сообщения перед рендерингом
-        const messagesToRender = messages.filter(msg => !msg.is_reply);
+        const messagesToRender = sortedMessages.filter(msg => !msg.is_reply);
 
         // Сохраняем состояние открытых форм перед перерисовкой
         const openForms = new Map();
