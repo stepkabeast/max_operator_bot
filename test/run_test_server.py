@@ -109,20 +109,61 @@ def get_messages(chat_id: int):
 def get_chats():
     conn = db_connect()
     try:
+        # Получаем последнее сообщение ОТ КЛИЕНТА для каждого чата
         chats = conn.execute("""
-            SELECT c.chat_id, MAX(m.timestamp_ms) as last_msg_time
+            SELECT 
+                c.chat_id,
+                m.name,
+                MAX(m.timestamp_ms) as last_msg_time
             FROM chats c
             LEFT JOIN messages m ON c.chat_id = m.chat_id
-            GROUP BY c.chat_id
+            WHERE m.from_user != 'operator'  -- Только клиенты
+              AND m.timestamp_ms = (
+                SELECT MAX(timestamp_ms) 
+                FROM messages m2 
+                WHERE m2.chat_id = c.chat_id 
+                  AND m2.from_user != 'operator'
+              )
+            GROUP BY c.chat_id, m.name
             ORDER BY last_msg_time DESC NULLS LAST
         """).fetchall()
-        return {"status": "ok", "chats": [dict(row) for row in chats]}
+
+        result = []
+        for row in chats:
+            result.append({
+                "chat_id": row["chat_id"],
+                "user_name": row["name"] or f"Клиент {row['chat_id']}",
+                "last_msg_time": row["last_msg_time"]
+            })
+
+        # Добавляем чаты без сообщений от клиентов
+        all_chat_ids = {row["chat_id"] for row in chats}
+        existing_ids = set(row["chat_id"] for row in chats)
+
+        # Если есть чаты без клиентских сообщений — добавим с заглушкой
+        # (например, если только оператор писал)
+        if len(existing_ids) < len(all_chat_ids):
+            cursor = conn.cursor()
+            fallback_chats = cursor.execute("""
+                SELECT chat_id FROM chats 
+                WHERE chat_id NOT IN ({})
+            """.format(','.join('?' * len(existing_ids))), tuple(existing_ids)).fetchall()
+            for ch in fallback_chats:
+                result.append({
+                    "chat_id": ch["chat_id"],
+                    "user_name": f"Клиент {ch['chat_id']}",
+                    "last_msg_time": 0
+                })
+
+        # Сортируем по времени (на сервере или фронте)
+        result.sort(key=lambda x: x["last_msg_time"] or 0, reverse=True)
+
+        return {"status": "ok", "chats": result}
     except Exception as e:
         logger.error("Ошибка при загрузке чатов: {}", e)
         return {"status": "error", "message": str(e)}
     finally:
         conn.close()
-
 
 @app.post("/send")
 async def send_message(

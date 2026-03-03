@@ -123,7 +123,7 @@
 
             data.chats.forEach(chat => {
                 const li = document.createElement("li");
-                li.textContent = `Чат ${chat.chat_id}`;
+                li.textContent = chat.user_name || `Чат ${chat.chat_id}`;
                 li.onclick = () => openChat(chat.chat_id);
                 if (chat.chat_id == currentChatId) li.classList.add("active");
                 list.appendChild(li);
