@@ -77,7 +77,7 @@
         async function openChat(chatId) {
             currentChatId = chatId;
             document.getElementById("current-chat-id").value = chatId;
-            document.getElementById("reply-form").style.display = "block";
+            document.getElementById("reply-form").style.display = "flex";
 
             // Загружаем историю
             const res = await fetch(`/messages/${chatId}`);

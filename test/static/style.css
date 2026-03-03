@@ -58,22 +58,31 @@ body, html { margin: 0; padding: 0; height: 100%; font-family: sans-serif; }
 #reply-form {
     display: flex;
     gap: 10px;
+    align-items: flex-end; /* Выравнивание по нижнему краю (по тексту) */
 }
 
 #reply-form textarea {
     flex: 1;
-    padding: 10px;
+    padding: 12px;
     border: 1px solid #ccc;
     border-radius: 4px;
+    font-size: 14px;
+    resize: vertical; /* Позволяет вручную менять высоту */
+    min-height: 80px; /* Минимальная высота */
+    max-height: 150px; /* Максимальная высота */
 }
 
 #reply-form button {
-    padding: 10px 20px;
+    padding: 12px 20px;
     background: #0066cc;
     color: white;
     border: none;
     border-radius: 4px;
     cursor: pointer;
+    height: fit-content; /* Кнопка подстраивается под высоту textarea */
+    margin-bottom: 0; /* Убираем возможный сдвиг */
 }
 
-#reply-form button:hover { background: #0055aa; }
+#reply-form button:hover {
+    background: #0055aa;
+}
