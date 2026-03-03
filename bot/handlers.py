@@ -6,17 +6,12 @@ from models import IncomingMessage
 from maxapi import Bot
 import app_config
 
-# dp будет передан через main.py
-
 async def handle_message(event, dp):
     """
     Обработчик входящих сообщений для MAX.
     Извлекает данные из правильной структуры объекта.
     """
-    # Получаем ID чата из recipient.chat_id
     chat_id = event.message.recipient.chat_id
-
-    # Данные отправителя
     user_id = event.from_user.user_id
     user_name = event.from_user.first_name
     user_surname = event.from_user.last_name
