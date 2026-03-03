@@ -1,4 +1,5 @@
 import json
+import pprint
 from contextlib import asynccontextmanager
 
 from fastapi import FastAPI, Request
@@ -43,7 +44,7 @@ def get_messages(chat_id: int):
     try:
         # Получаем сообщения для чата
         rows = conn.execute("""
-                            SELECT from_user, text, timestamp_ms
+                            SELECT from_user, text, timestamp_ms, name
                             FROM messages
                             WHERE chat_id = ?
                             ORDER BY timestamp_ms ASC
@@ -66,16 +67,18 @@ def root():
 async def webhook_handler(request: Request):
     try:
         data = await request.json()
-        logger.info("Получено сообщение: {}", json.dumps(data, indent=4, sort_keys=True))
+        logger.info("Получено сообщение:")
+        pprint.pprint(data)
 
         # Извлечение полей
         message_id = data["message"]["body"]["mid"]
         chat_id = data["message"]["recipient"]["chat_id"]
         from_user = data["message"]["recipient"]["user_id"]
+        user_name = data["message"]["sender"]["name"]
         text = data["message"]["body"]["text"]
         timestamp_ms = data["timestamp"]
 
-        if not all([message_id, chat_id, from_user, text, timestamp_ms]):
+        if not all([message_id, chat_id, from_user, text, timestamp_ms, user_name]):
             logger.warning("Неполные данные в вебхуке: {}", data)
             return JSONResponse({"status": "error", "message": "Missing required fields"}, status_code=400)
 
@@ -86,9 +89,9 @@ async def webhook_handler(request: Request):
 
             conn.execute("""
                 INSERT OR REPLACE INTO messages 
-                (message_id, chat_id, from_user, text, timestamp_ms) 
-                VALUES (?, ?, ?, ?, ?)
-            """, (message_id, chat_id, from_user, text, timestamp_ms))
+                (message_id, chat_id, from_user, text, timestamp_ms, name) 
+                VALUES (?, ?, ?, ?, ?, ?)
+            """, (message_id, chat_id, from_user, text, timestamp_ms, user_name))
 
             conn.commit()
             logger.success("Сообщение сохранено: {} -> {}", chat_id, text)

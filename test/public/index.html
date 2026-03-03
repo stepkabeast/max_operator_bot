@@ -1,7 +1,7 @@
 <!DOCTYPE html>
 <html>
 <head>
-    <title>Чат</title>
+    <title>Панель оператора MAX</title>
     <meta charset="utf-8" />
     <style>
         .message {
@@ -57,7 +57,7 @@
                     const div = document.createElement("div");
                     div.className = "message";
                     div.innerHTML = `
-                        <div class="from">${msg.from_user} <small>(${formatTime(msg.timestamp_ms)})</small></div>
+                        <div class="from">${msg.name} <small>(${formatTime(msg.timestamp_ms)})</small></div>
                         <div class="text">${msg.text}</div>
                     `;
                     chatUser.appendChild(div);
