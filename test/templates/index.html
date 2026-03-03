@@ -28,6 +28,91 @@
 
     <script>
         let currentChatId = null;
+        let ws = null;
+
+        // Подключение к WebSocket
+        function connectWebSocket(chatId) {
+            if (ws) ws.close();
+
+            const protocol = window.location.protocol === "https:" ? "wss://" : "ws://";
+            const host = window.location.host;
+            const wsUrl = `${protocol}${host}/ws/${chatId}`;
+
+            ws = new WebSocket(wsUrl);
+
+            ws.onopen = () => {
+                console.log("WebSocket подключён к чату", chatId);
+            };
+
+            ws.onmessage = (event) => {
+                const data = JSON.parse(event.data);
+                if (data.type === "new_message") {
+                    appendMessage(data);
+                }
+            };
+
+            ws.onclose = () => {
+                console.log("WebSocket закрыт");
+                // Попробовать переподключиться через 3 сек
+                setTimeout(() => connectWebSocket(chatId), 3000);
+            };
+        }
+
+        // Добавить сообщение в DOM
+        function appendMessage(msg) {
+            const container = document.getElementById("chat-user");
+            const div = document.createElement("div");
+            div.className = "message";
+            div.innerHTML = `
+                <div class="from">${msg.name || msg.from_user}
+                    <small>(${new Date(msg.timestamp_ms).toLocaleTimeString()})</small>
+                </div>
+                <div class="text">${msg.text}</div>
+            `;
+            container.appendChild(div);
+            container.scrollTop = container.scrollHeight;
+        }
+
+        // Открыть чат
+        async function openChat(chatId) {
+            currentChatId = chatId;
+            document.getElementById("current-chat-id").value = chatId;
+            document.getElementById("reply-form").style.display = "block";
+
+            // Загружаем историю
+            const res = await fetch(`/messages/${chatId}`);
+            const data = await res.json();
+            const container = document.getElementById("chat-user");
+            container.innerHTML = "";
+
+            if (data.messages.length === 0) {
+                container.textContent = "Нет сообщений.";
+            } else {
+                data.messages.forEach(appendMessage);
+            }
+
+            // Подключаемся к WebSocket
+            connectWebSocket(chatId);
+
+            loadChats(); // подсветить активный
+        }
+
+        // Отправка формы
+        document.getElementById("reply-form").onsubmit = async (e) => {
+            e.preventDefault();
+            const formData = new FormData(e.target);
+
+            const res = await fetch("/send", {
+                method: "POST",
+                body: formData
+            });
+
+            if (res.ok) {
+                document.getElementById("reply-text").value = "";
+            } else {
+                alert("Ошибка отправки");
+            }
+        };
 
         // Загрузка списка чатов
         async function loadChats() {
@@ -45,71 +130,9 @@
             });
         }
 
-        // Открыть чат
-        async function openChat(chatId) {
-            currentChatId = chatId;
-            document.getElementById("current-chat-id").value = chatId;
-            document.getElementById("reply-form").style.display = "block";
-
-            const res = await fetch(`/messages/${chatId}`);
-            const data = await res.json();
-            const container = document.getElementById("chat-user");
-            container.innerHTML = "";
-
-            if (data.messages.length === 0) {
-                container.textContent = "Нет сообщений.";
-                return;
-            }
-
-            data.messages.forEach(msg => {
-                const div = document.createElement("div");
-                div.className = "message";
-                div.innerHTML = `
-                    <div class="from">${msg.name || msg.from_user}
-                        <small>(${new Date(msg.timestamp_ms).toLocaleTimeString()})</small>
-                    </div>
-                    <div class="text">${msg.text}</div>
-                `;
-                container.appendChild(div);
-            });
-
-            container.scrollTop = container.scrollHeight;
-            loadChats(); // подсветить активный
-        }
-
-        document.getElementById("reply-form").onsubmit = async (e) => {
-            e.preventDefault();
-            const text = document.getElementById("reply-text").value;
-            const chatId = document.getElementById("current-chat-id").value;
-
-            const res = await fetch("/send", {
-                method: "POST",
-                body: new FormData(e.target)
-            });
-
-            if (res.ok) {
-                document.getElementById("reply-text").value = "";
-
-                // === Добавляем сообщение в DOM напрямую или перезагружаем чат ===
-                const container = document.getElementById("chat-user");
-                const div = document.createElement("div");
-                div.className = "message";
-                div.innerHTML = `
-                    <div class="from">Оператор <small>(${new Date().toLocaleTimeString()})</small></div>
-                    <div class="text">${text}</div>
-                `;
-                container.appendChild(div);
-                container.scrollTop = container.scrollHeight;
-            } else {
-                alert("Ошибка отправки");
-            }
-        };
-
-        // Загрузка при старте
+        // Старт
         window.onload = () => {
             loadChats();
-            // Опционально: автообновление каждые 3 секунды
-            // setInterval(loadChats, 3000);
         };
     </script>
 </body>

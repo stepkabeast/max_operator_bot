@@ -8,7 +8,7 @@ from maxapi import Bot, Dispatcher
 from pathlib import Path
 
 from starlette.templating import Jinja2Templates
-
+from fastapi import WebSocket, WebSocketDisconnect
 from bot.handlers import handle_message
 from loguru import logger
 import sqlite3
@@ -36,6 +36,46 @@ async def lifespan(app: FastAPI):
     logger.info("Приложение остановлено.")
 
 app = FastAPI(lifespan=lifespan)
+
+# Храним WebSocket-соединения по chat_id
+active_connections: dict[int, list[WebSocket]] = {}
+
+
+async def broadcast_message(chat_id: int, message: dict):
+    """Отправить сообщение всем подключённым клиентам чата"""
+    if chat_id in active_connections:
+        dead_connections = []
+        for ws in active_connections[chat_id]:
+            try:
+                await ws.send_json(message)
+            except Exception:
+                dead_connections.append(ws)  # Соединение разорвано
+
+        # Удаляем мёртвые соединения
+        for ws in dead_connections:
+            active_connections[chat_id].remove(ws)
+        if not active_connections[chat_id]:
+            del active_connections[chat_id]
+
+
+@app.websocket("/ws/{chat_id}")
+async def websocket_endpoint(websocket: WebSocket, chat_id: int):
+    await websocket.accept()
+
+    if chat_id not in active_connections:
+        active_connections[chat_id] = []
+    active_connections[chat_id].append(websocket)
+
+    logger.info("Клиент подключился к чату {} (всего: {})", chat_id, len(active_connections[chat_id]))
+
+    try:
+        while True:
+            # Держим соединение открытым
+            await websocket.receive_text()
+    except WebSocketDisconnect:
+        if chat_id in active_connections and websocket in active_connections[chat_id]:
+            active_connections[chat_id].remove(websocket)
+            logger.info("Клиент отключился от чата {}", chat_id)
 
 templates = Jinja2Templates(directory=TEMPLATES_DIR)
 
@@ -85,48 +125,49 @@ def get_chats():
 
 
 @app.post("/send")
-async def send_message(chat_id: int = Form(...), text: str = Form(...)):
+async def send_message(
+    chat_id: int = Form(...),
+    text: str = Form(...),
+    from_user: str = Form("operator"),
+    user_name: str = Form("Оператор")
+):
     try:
-        # Генерируем уникальный ID для исходящего сообщения
         import time
         message_id = f"operator_{int(time.time() * 1000)}"
+        timestamp_ms = int(time.time() * 1000)
 
         # Отправляем через MAX API
         await bot.send_message(chat_id=chat_id, text=text)
         logger.info("Оператор отправил: {} -> {}", chat_id, text)
 
-        # === Сохраняем в БД как исходящее сообщение ===
+        # Сохраняем в БД
         conn = db_connect()
         try:
-            # Убедимся, что чат существует
             conn.execute("INSERT OR IGNORE INTO chats (chat_id) VALUES (?)", (chat_id,))
-
-            # Сохраняем сообщение
-            # from_user — можно указать "operator", name — имя оператора (или "Вы")
             conn.execute("""
                 INSERT OR REPLACE INTO messages 
                 (message_id, chat_id, from_user, name, text, timestamp_ms) 
                 VALUES (?, ?, ?, ?, ?, ?)
-            """, (
-                message_id,
-                chat_id,
-                "operator",           # внутренний ID
-                "Оператор",           # отображаемое имя
-                text,
-                int(time.time() * 1000)  # текущее время в ms
-            ))
+            """, (message_id, chat_id, from_user, user_name, text, timestamp_ms))
             conn.commit()
-            logger.success("Сообщение оператора сохранено в БД: {}", text)
         except Exception as e:
-            logger.error("Ошибка сохранения исходящего сообщения: {}", e)
+            logger.error("Ошибка при сохранении в БД: {}", e)
         finally:
             conn.close()
+
+        # === Рассылаем через WebSocket ===
+        await broadcast_message(chat_id, {
+            "type": "new_message",
+            "from_user": from_user,
+            "name": user_name,
+            "text": text,
+            "timestamp_ms": timestamp_ms
+        })
 
         return JSONResponse({"status": "ok"})
     except Exception as e:
         logger.error("Ошибка отправки: {}", e)
         return JSONResponse({"status": "error", "message": str(e)}, status_code=500)
-
 @app.get("/")
 def root(request: Request):
     #path = BASE_DIR / "templates/index.html"
@@ -165,6 +206,14 @@ async def webhook_handler(request: Request):
             """, (message_id, chat_id, from_user, text, timestamp_ms, user_name))
 
             conn.commit()
+
+            await broadcast_message(chat_id, {
+                "type": "new_message",
+                "from_user": from_user,
+                "name": user_name,
+                "text": text,
+                "timestamp_ms": timestamp_ms
+            })
             logger.success("Сообщение сохранено: {} -> {}", chat_id, text)
         except Exception as e:
             logger.error("Ошибка записи в БД: {}", e)
