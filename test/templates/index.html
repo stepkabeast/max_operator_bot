@@ -3,6 +3,7 @@
 <head>
     <meta charset="UTF-8" />
     <title>Панель оператора MAX</title>
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, user-scalable=no">
     <link rel="stylesheet" href="/static/style.css" />
 </head>
 <body>
@@ -63,12 +64,33 @@
             const container = document.getElementById("chat-user");
             const div = document.createElement("div");
             div.className = "message";
-            div.innerHTML = `
-                <div class="from">${msg.name || msg.from_user}
-                    <small>(${new Date(msg.timestamp_ms).toLocaleTimeString()})</small>
-                </div>
-                <div class="text">${msg.text}</div>
-            `;
+
+            // === Отправитель ===
+            const fromDiv = document.createElement("div");
+            fromDiv.className = "from";
+            fromDiv.textContent = msg.name || msg.from_user;
+
+            const small = document.createElement("small");
+            small.textContent = " " + new Date(msg.timestamp_ms).toLocaleTimeString();
+            fromDiv.appendChild(small);
+
+            const textDiv = document.createElement("div");
+            textDiv.className = "text";
+
+            let text = msg.text;
+
+            text = text
+                .replace(/&/g, '&amp;')
+                .replace(/</g, '&lt;')
+                .replace(/>/g, '&gt;')
+                .replace(/\n/g, '<br>')
+                .replace(/\*([^*]+)\*/g, '<strong>$1</strong>')
+                .replace(/\_([^_]+)\_/g, '<em>$1</em>');
+
+            textDiv.innerHTML = text;
+
+            div.appendChild(fromDiv);
+            div.appendChild(textDiv);
             container.appendChild(div);
             container.scrollTop = container.scrollHeight;
         }

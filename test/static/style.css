@@ -1,16 +1,33 @@
 * { box-sizing: border-box; }
-body, html { margin: 0; padding: 0; height: 100%; font-family: sans-serif; }
+
+/* Базовые стили — увеличиваем всё */
+html {
+    font-size: 16px; /* База для десктопа */
+}
+
+body, html {
+    margin: 0;
+    padding: 0;
+    height: 100%;
+    font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif;
+    background: #fff;
+    line-height: 1.5;
+}
 
 .container {
     display: flex;
     height: 100vh;
+    flex-direction: row;
+    overflow: hidden;
 }
 
+/* === Список чатов (десктоп) === */
 .chat-list {
-    width: 250px;
+    width: 280px;
     background: #f4f4f4;
     border-right: 1px solid #ddd;
-    padding: 10px;
+    padding: 12px;
+    overflow-y: auto;
 }
 
 .chat-list ul {
@@ -20,69 +37,232 @@ body, html { margin: 0; padding: 0; height: 100%; font-family: sans-serif; }
 }
 
 .chat-list li {
-    padding: 10px;
+    padding: 18px 16px;
     cursor: pointer;
-    border-radius: 4px;
-    margin-bottom: 4px;
+    border-radius: 12px;
+    margin-bottom: 6px;
+    font-size: 18px;
+    font-weight: 500;
+    transition: background 0.2s;
 }
 
-.chat-list li:hover { background: #e0e0e0; }
-.chat-list li.active { background: #0066cc; color: white; }
+.chat-list li:hover {
+    background: #e0e0e0;
+}
 
+.chat-list li.active {
+    background: #0066cc;
+    color: white;
+    font-weight: 600;
+}
+
+/* === Окно чата === */
 .chat-window {
     flex: 1;
     display: flex;
     flex-direction: column;
     padding: 20px;
+    overflow: hidden;
 }
 
 #chat-user {
     flex: 1;
     overflow-y: auto;
     border: 1px solid #ddd;
-    border-radius: 4px;
-    padding: 10px;
-    margin-bottom: 10px;
+    border-radius: 12px;
+    padding: 16px;
+    margin-bottom: 16px;
     background: #fff;
+    font-size: 17px;
 }
 
 .message {
-    margin: 8px 0;
-    padding: 8px;
+    margin: 14px 0;
+    padding: 16px 14px;
+    border-radius: 12px;
     border-bottom: 1px solid #eee;
+    background-color: #f9f9f9;
+    font-size: 18px;
 }
 
-.from { font-weight: bold; color: #0066cc; }
-.text { margin-top: 4px; }
+.from {
+    font-weight: bold;
+    color: #0066cc;
+    font-size: 19px;
+    display: block;
+    margin-bottom: 6px;
+}
 
+.text {
+    margin-top: 6px;
+    font-size: 18px;
+    line-height: 1.5;
+}
+
+/* === Форма ответа === */
 #reply-form {
     display: flex;
-    gap: 10px;
-    align-items: flex-end; /* Выравнивание по нижнему краю (по тексту) */
+    gap: 14px;
+    align-items: flex-end;
 }
 
 #reply-form textarea {
     flex: 1;
-    padding: 12px;
+    padding: 18px;
     border: 1px solid #ccc;
-    border-radius: 4px;
-    font-size: 14px;
-    resize: vertical; /* Позволяет вручную менять высоту */
-    min-height: 80px; /* Минимальная высота */
-    max-height: 150px; /* Максимальная высота */
+    border-radius: 12px;
+    font-size: 18px;
+    resize: vertical;
+    min-height: 110px;
+    max-height: 200px;
+    line-height: 1.4;
+    background: #fff;
+    color: #333;
 }
 
 #reply-form button {
-    padding: 12px 20px;
+    padding: 18px 24px;
     background: #0066cc;
     color: white;
     border: none;
-    border-radius: 4px;
+    border-radius: 12px;
     cursor: pointer;
-    height: fit-content; /* Кнопка подстраивается под высоту textarea */
-    margin-bottom: 0; /* Убираем возможный сдвиг */
+    font-size: 19px;
+    font-weight: 600;
+    min-width: 110px;
+    white-space: nowrap;
 }
 
 #reply-form button:hover {
     background: #0055aa;
+}
+
+
+/* =============== МОБИЛЬНЫЕ ЭКРАНЫ =============== */
+
+/* Для планшетов и смартфонов (до 768px) */
+@media (max-width: 768px) {
+    .container {
+        flex-direction: column;
+    }
+
+    .chat-list {
+        width: 100%;
+        border-right: none;
+        border-bottom: 1px solid #ddd;
+        max-height: 40vh;
+        padding: 16px;
+    }
+
+    .chat-window {
+        padding: 18px;
+        height: calc(60vh - 36px);
+    }
+
+    #chat-user {
+        padding: 20px;
+        font-size: 19px;
+    }
+
+    .message {
+        padding: 18px;
+        margin: 16px 0;
+        font-size: 20px;
+    }
+
+    .from {
+        font-size: 21px;
+    }
+
+    .text {
+        font-size: 20px;
+    }
+
+    #reply-form {
+        flex-direction: column;
+        align-items: stretch;
+        gap: 10px;
+    }
+
+    #reply-form textarea {
+        min-height: 120px;
+        padding: 20px;
+        font-size: 20px;
+    }
+
+    #reply-form button {
+        padding: 20px;
+        font-size: 22px;
+        margin-top: 8px;
+    }
+}
+
+/* Для маленьких смартфонов (до 480px) — МАКСИМАЛЬНЫЙ РАЗМЕР */
+@media (max-width: 480px) {
+    html {
+        font-size: 18px; /* Увеличиваем базовый шрифт */
+    }
+
+    .chat-list {
+        padding: 16px;
+    }
+
+    .chat-list li {
+        padding: 20px 16px;
+        font-size: 20px;
+        margin-bottom: 8px;
+    }
+
+    #chat-user {
+        padding: 20px;
+        font-size: 21px;
+    }
+
+    .message {
+        padding: 20px;
+        margin: 18px 0;
+        font-size: 22px;
+    }
+
+    .from {
+        font-size: 23px;
+    }
+
+    .text {
+        font-size: 22px;
+    }
+
+    #reply-form textarea {
+        font-size: 22px;
+        min-height: 130px;
+        padding: 20px;
+    }
+
+    #reply-form button {
+        font-size: 24px;
+        padding: 22px;
+        border-radius: 14px;
+    }
+
+    /* Увеличиваем отступы по краям */
+    .chat-window {
+        padding: 16px;
+    }
+}
+
+/* Для iPhone 5/SE и других узких экранов */
+@media (max-width: 375px) {
+    .chat-list li,
+    .from,
+    .text,
+    #reply-form textarea,
+    #reply-form button {
+        font-size: 20px !important;
+        padding: 18px !important;
+    }
+
+    #reply-form button {
+        font-size: 22px !important;
+        padding: 20px !important;
+    }
 }
