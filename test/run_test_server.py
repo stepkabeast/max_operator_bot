@@ -6,7 +6,7 @@ from fastapi import FastAPI, Request, Form
 from fastapi.responses import FileResponse, JSONResponse
 from maxapi import Bot, Dispatcher
 from pathlib import Path
-
+from fastapi.staticfiles import StaticFiles
 from starlette.templating import Jinja2Templates
 from fastapi import WebSocket, WebSocketDisconnect
 from bot.handlers import handle_message
@@ -36,6 +36,7 @@ async def lifespan(app: FastAPI):
     logger.info("Приложение остановлено.")
 
 app = FastAPI(lifespan=lifespan)
+app.mount("/static", StaticFiles(directory=STATIC_DIR), name="static")
 
 # Храним WebSocket-соединения по chat_id
 active_connections: dict[int, list[WebSocket]] = {}
@@ -268,6 +269,6 @@ async def webhook_handler(request: Request):
         return JSONResponse({"status": "error", "message": str(e)}, status_code=400)
 
 
-@app.get("/static/{path}")
-async def static_files(path: str):
-    return FileResponse(STATIC_DIR / path)
+# @app.get("/static/{path}")
+# async def static_files(path: str):
+#     return FileResponse(STATIC_DIR / path)
