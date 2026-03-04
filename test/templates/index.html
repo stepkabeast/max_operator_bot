@@ -65,7 +65,7 @@
             const div = document.createElement("div");
             div.className = "message";
 
-            // === Отправитель ===
+            // Создаем контейнер отправителя
             const fromDiv = document.createElement("div");
             fromDiv.className = "from";
             fromDiv.textContent = msg.name || msg.from_user;
@@ -84,11 +84,10 @@
                 .replace(/</g, '&lt;')
                 .replace(/>/g, '&gt;')
                 .replace(/\n/g, '<br>')
-                .replace(/\*([^*]+)\*/g, '<strong>$1</strong>')
-                .replace(/\_([^_]+)\_/g, '<em>$1</em>');
+                .replace(/\*([^*]+)\*/g)
+                .replace(/\_([^_]+)\_/g);
 
             textDiv.innerHTML = text;
-
             div.appendChild(fromDiv);
             div.appendChild(textDiv);
             container.appendChild(div);
