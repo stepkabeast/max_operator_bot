@@ -4,7 +4,7 @@ import time
 import asyncio
 from contextlib import asynccontextmanager
 from fastapi.middleware.cors import CORSMiddleware
-from fastapi import FastAPI, Request, Form, WebSocket, WebSocketDisconnect
+from fastapi import FastAPI, Request, Form, WebSocket, WebSocketDisconnect, HTTPException
 from fastapi.responses import FileResponse, JSONResponse, StreamingResponse
 from maxapi import Bot, Dispatcher
 from pathlib import Path
@@ -14,6 +14,15 @@ from bot.handlers import handle_message
 from loguru import logger
 import sqlite3
 from starlette.websockets import WebSocketState
+from pydantic import BaseModel  # ADDED
+import os  # ADDED
+
+# ADDED: Secret for operator replies
+OPERATOR_SECRET = os.getenv("OPERATOR_SECRET", "your-secret-here")  # CHANGE THIS IN PRODUCTION
+
+class ReplyRequest(BaseModel):
+    reply_to_message_id: str
+    text: str
 
 # config
 dp = Dispatcher()
@@ -36,20 +45,27 @@ async def lifespan(app: FastAPI):
     await bot.subscribe_webhook(url=WEBHOOK_URL)
     logger.info(f"Вебхук установлен на {WEBHOOK_URL}")
 
-    # Проверяем и добавляем колонку is_read если её нет
+    # Проверяем и добавляем колонки, если их нет
     try:
         conn = sqlite3.connect(DB_PATH)
         cursor = conn.cursor()
-        # Проверяем существование колонки is_read
         cursor.execute("PRAGMA table_info(messages)")
         columns = [column[1] for column in cursor.fetchall()]
+
         if 'is_read' not in columns:
             logger.info("Добавляем колонку is_read в таблицу messages")
             cursor.execute("ALTER TABLE messages ADD COLUMN is_read BOOLEAN DEFAULT FALSE")
             conn.commit()
             logger.success("Колонка is_read успешно добавлена")
+
+        # ADDED: Добавляем колонку reply_to_message_id
+        if 'reply_to_message_id' not in columns:
+            logger.info("Добавляем колонку reply_to_message_id в таблицу messages")
+            cursor.execute("ALTER TABLE messages ADD COLUMN reply_to_message_id TEXT")
+            conn.commit()
+            logger.success("Колонка reply_to_message_id успешно добавлена")
     except Exception as e:
-        logger.error("Ошибка при проверке/добавлении колонки is_read: {}", e)
+        logger.error("Ошибка при проверке/добавлении колонок: {}", e)
     finally:
         conn.close()
 
@@ -99,16 +115,14 @@ async def broadcast_message(chat_id: int, message: dict):
 
     # Если это новое сообщение от клиента, обновляем список чатов у всех через SSE
     if message.get("type") == "new_message" and message.get("from_user") != "operator":
-        # Получаем актуальное количество непрочитанных для этого чата
         conn = db_connect()
         try:
             unread_count = conn.execute("""
-                                        SELECT COUNT(*) as count
-                                        FROM messages
-                                        WHERE chat_id = ? AND from_user != 'operator' AND is_read = FALSE
-                                        """, (chat_id,)).fetchone()['count']
+                SELECT COUNT(*) as count
+                FROM messages
+                WHERE chat_id = ? AND from_user != 'operator' AND is_read = FALSE
+            """, (chat_id,)).fetchone()['count']
 
-            # Отправляем обновление всем подключенным SSE клиентам
             await broadcast_chats_sse({
                 "type": "update_unread",
                 "chat_id": chat_id,
@@ -123,7 +137,7 @@ async def broadcast_message(chat_id: int, message: dict):
 async def broadcast_chats_sse(message: dict):
     """Отправить обновление всем подключенным SSE клиентам"""
     dead_connections = []
-    for queue in chats_sse_connections[:]:  # Копируем список для безопасности
+    for queue in chats_sse_connections[:]:
         try:
             await queue.put(message)
         except Exception:
@@ -148,9 +162,7 @@ async def websocket_endpoint(websocket: WebSocket, chat_id: int):
 
     try:
         while True:
-            # Держим соединение открытым, ожидаем сообщения
             data = await websocket.receive_text()
-            # Обрабатываем пинг-понг сообщения
             if data == "ping":
                 await websocket.send_text("pong")
     except WebSocketDisconnect:
@@ -167,7 +179,6 @@ async def websocket_endpoint(websocket: WebSocket, chat_id: int):
 @app.get("/sse/chats")
 async def sse_chats_endpoint(request: Request):
     """Server-Sent Events endpoint для обновлений списка чатов"""
-
     async def event_generator():
         queue = asyncio.Queue()
         chats_sse_connections.append(queue)
@@ -175,7 +186,6 @@ async def sse_chats_endpoint(request: Request):
 
         try:
             while True:
-                # Ждем сообщения от сервера
                 message = await queue.get()
                 yield f"data: {json.dumps(message)}\n\n"
         except asyncio.CancelledError:
@@ -191,7 +201,7 @@ async def sse_chats_endpoint(request: Request):
             "Cache-Control": "no-cache",
             "Connection": "keep-alive",
             "Access-Control-Allow-Origin": "*",
-            "X-Accel-Buffering": "no"  # Отключаем буферизацию для nginx
+            "X-Accel-Buffering": "no"
         }
     )
 
@@ -205,18 +215,35 @@ def db_connect():
     return conn
 
 
+# ADDED: Synchronous helper to get message by ID
+def _get_message_by_id_sync(message_id: str) -> dict | None:
+    conn = db_connect()
+    try:
+        row = conn.execute(
+            "SELECT * FROM messages WHERE message_id = ?",
+            (message_id,)
+        ).fetchone()
+        return dict(row) if row else None
+    finally:
+        conn.close()
+
+
+# ADDED: Asynchronous wrapper for get_message_by_id
+async def get_message_by_id(message_id: str) -> dict | None:
+    loop = asyncio.get_event_loop()
+    return await loop.run_in_executor(None, _get_message_by_id_sync, message_id)
+
+
 @app.get("/messages/{chat_id}")
 def get_messages(chat_id: int):
-    """Получить все сообщения чата"""
     conn = db_connect()
     try:
         rows = conn.execute("""
-                            SELECT from_user, text, timestamp_ms, name, is_read
-                            FROM messages
-                            WHERE chat_id = ?
-                            ORDER BY timestamp_ms ASC
-                            """, (chat_id,)).fetchall()
-
+            SELECT message_id, from_user, text, timestamp_ms, name, is_read, reply_to_message_id
+            FROM messages
+            WHERE chat_id = ?
+            ORDER BY timestamp_ms ASC
+        """, (chat_id,)).fetchall()
         messages = [dict(row) for row in rows]
         return {"status": "ok", "messages": messages}
     except Exception as e:
@@ -232,25 +259,24 @@ def get_chats():
     conn = db_connect()
     try:
         chats = conn.execute("""
-                             SELECT c.chat_id,
-                                    COALESCE(
-                                            (SELECT name FROM messages WHERE chat_id = c.chat_id AND name IS NOT NULL
-                                            LIMIT 1),
+            SELECT
+                c.chat_id,
+                COALESCE(
+                    (SELECT name FROM messages WHERE chat_id = c.chat_id AND name IS NOT NULL LIMIT 1),
                     'Клиент ' || c.chat_id
-                )                                       as user_name,
-                                    MAX(m.timestamp_ms) as last_msg_time,
-                                    (SELECT COUNT(*)
-                                     FROM messages
-                                     WHERE chat_id = c.chat_id
-                                       AND from_user != 'operator'
-                                 AND is_read = FALSE
-                                 ) as unread_count
-                             FROM chats c
-                                 LEFT JOIN messages m
-                             ON c.chat_id = m.chat_id
-                             GROUP BY c.chat_id
-                             ORDER BY last_msg_time DESC NULLS LAST
-                             """).fetchall()
+                ) as user_name,
+                MAX(m.timestamp_ms) as last_msg_time,
+                (SELECT COUNT(*)
+                 FROM messages
+                 WHERE chat_id = c.chat_id
+                   AND from_user != 'operator'
+                   AND is_read = FALSE
+                ) as unread_count
+            FROM chats c
+            LEFT JOIN messages m ON c.chat_id = m.chat_id
+            GROUP BY c.chat_id
+            ORDER BY last_msg_time DESC NULLS LAST
+        """).fetchall()
 
         result = []
         for row in chats:
@@ -277,16 +303,14 @@ async def send_message(
         user_name: str = Form("Оператор"),
         is_read: bool = Form(True),
 ):
-    """Отправить сообщение от оператора"""
+    """Отправить сообщение от оператора (обычное, не ответ)"""
     try:
         message_id = f"operator_{int(time.time() * 1000)}"
         timestamp_ms = int(time.time() * 1000)
 
-        # Отправляем через MAX API
         await bot.send_message(chat_id=chat_id, text=text)
         logger.info("Оператор отправил: {} -> {}", chat_id, text)
 
-        # Сохраняем в БД
         conn = db_connect()
         try:
             conn.execute("INSERT OR IGNORE INTO chats (chat_id) VALUES (?)", (chat_id,))
@@ -301,10 +325,9 @@ async def send_message(
         finally:
             conn.close()
 
-        # Рассылаем через WebSocket
         await broadcast_message(chat_id, {
             "type": "new_message",
-            "chat_id": chat_id,  # Добавьте эту строку
+            "chat_id": chat_id,
             "from_user": from_user,
             "name": user_name,
             "text": text,
@@ -332,7 +355,6 @@ async def webhook_handler(request: Request):
         logger.info("Получено сообщение:")
         pprint.pprint(data)
 
-        # Извлечение полей
         message_id = data["message"]["body"]["mid"]
         chat_id = data["message"]["recipient"]["chat_id"]
         from_user = data["message"]["recipient"]["user_id"]
@@ -346,22 +368,17 @@ async def webhook_handler(request: Request):
 
         conn = db_connect()
         try:
-            # Вставляем или игнорируем, если сообщение уже есть
             conn.execute("INSERT OR IGNORE INTO chats (chat_id) VALUES (?)", (chat_id,))
-
-            # Сохраняем сообщение с is_read = False (непрочитано)
             conn.execute("""
                 INSERT OR REPLACE INTO messages 
                 (message_id, chat_id, from_user, text, timestamp_ms, name, is_read) 
                 VALUES (?, ?, ?, ?, ?, ?, ?)
             """, (message_id, chat_id, from_user, text, timestamp_ms, user_name, False))
-
             conn.commit()
 
-            # Рассылаем через WebSocket с is_read = False
             await broadcast_message(chat_id, {
                 "type": "new_message",
-                "chat_id": chat_id,  # Добавьте эту строку
+                "chat_id": chat_id,
                 "from_user": from_user,
                 "name": user_name,
                 "text": text,
@@ -386,7 +403,6 @@ async def mark_messages_read(chat_id: int, request: Request = None):
     """Отметить сообщения в чате как прочитанные"""
     conn = db_connect()
     try:
-        # Если передан список конкретных сообщений
         if request and request.headers.get('content-type') == 'application/json':
             data = await request.json()
             timestamps = data.get('timestamps', [])
@@ -400,27 +416,23 @@ async def mark_messages_read(chat_id: int, request: Request = None):
                       AND timestamp_ms IN ({placeholders})
                 """, (chat_id, *timestamps))
             else:
-                # Если список пустой - ничего не делаем
                 return {"status": "ok", "message": "No messages to mark"}
         else:
-            # Отмечаем все сообщения от клиента как прочитанные
             conn.execute("""
-                         UPDATE messages
-                         SET is_read = TRUE
-                         WHERE chat_id = ?
-                           AND from_user != 'operator'
-                         """, (chat_id,))
+                UPDATE messages
+                SET is_read = TRUE
+                WHERE chat_id = ?
+                  AND from_user != 'operator'
+            """, (chat_id,))
 
         conn.commit()
 
-        # Получаем обновленную статистику
         unread_count = conn.execute("""
-                                    SELECT COUNT(*) as count
-                                    FROM messages
-                                    WHERE chat_id = ? AND from_user != 'operator' AND is_read = FALSE
-                                    """, (chat_id,)).fetchone()['count']
+            SELECT COUNT(*) as count
+            FROM messages
+            WHERE chat_id = ? AND from_user != 'operator' AND is_read = FALSE
+        """, (chat_id,)).fetchone()['count']
 
-        # Уведомляем через WebSocket конкретного чата
         await broadcast_message(chat_id, {
             "type": "messages_read",
             "chat_id": chat_id,
@@ -428,7 +440,6 @@ async def mark_messages_read(chat_id: int, request: Request = None):
             "unread_count": unread_count
         })
 
-        # Уведомляем всех через SSE
         await broadcast_chats_sse({
             "type": "update_unread",
             "chat_id": chat_id,
@@ -449,11 +460,11 @@ def get_unread_count(chat_id: int):
     conn = db_connect()
     try:
         count = conn.execute("""
-                             SELECT COUNT(*) as unread_count
-                             FROM messages
-                             WHERE chat_id = ?
-                               AND from_user != 'operator' AND is_read = FALSE
-                             """, (chat_id,)).fetchone()
+            SELECT COUNT(*) as unread_count
+            FROM messages
+            WHERE chat_id = ?
+              AND from_user != 'operator' AND is_read = FALSE
+        """, (chat_id,)).fetchone()
 
         return {"status": "ok", "unread_count": count["unread_count"] if count else 0}
     except Exception as e:
@@ -469,11 +480,11 @@ def get_total_unread():
     conn = db_connect()
     try:
         rows = conn.execute("""
-                            SELECT chat_id, COUNT(*) as unread_count
-                            FROM messages
-                            WHERE from_user != 'operator' AND is_read = FALSE
-                            GROUP BY chat_id
-                            """).fetchall()
+            SELECT chat_id, COUNT(*) as unread_count
+            FROM messages
+            WHERE from_user != 'operator' AND is_read = FALSE
+            GROUP BY chat_id
+        """).fetchall()
 
         result = {row["chat_id"]: row["unread_count"] for row in rows}
         return {"status": "ok", "unread_counts": result}
@@ -483,7 +494,102 @@ def get_total_unread():
     finally:
         conn.close()
 
+
 @app.get("/ping")
 async def ping():
     """Эндпоинт для проверки соединения"""
     return {"status": "ok", "timestamp": time.time()}
+
+
+@app.post("/api/replyMessage")
+async def reply_message(reply: ReplyRequest, request: Request):
+    logger.info(f"Получен запрос на ответ: {reply}")
+
+    # Проверка секрета УДАЛЕНА
+
+    try:
+        # 1. Получаем оригинальное сообщение из БД
+        original_db_message = await get_message_by_id(reply.reply_to_message_id)
+        if not original_db_message:
+            raise HTTPException(status_code=404, detail="Message not found")
+
+        logger.info(f"Отвечаем на сообщение {reply.reply_to_message_id}")
+
+        # 2. Получаем объект сообщения из библиотеки MAX
+        original_max_message = await bot.get_message(reply.reply_to_message_id)
+
+        # 3. Пробуем разные методы для ответа
+        sent_message = None
+        if hasattr(original_max_message, 'reply'):
+            logger.info("Using reply method")
+            sent_message = await original_max_message.reply(reply.text)
+        elif hasattr(original_max_message, 'answer'):
+            logger.info("Using answer method")
+            try:
+                sent_message = await original_max_message.answer(
+                    reply.text,
+                    reply_to=reply.reply_to_message_id
+                )
+            except:
+                sent_message = await original_max_message.answer(reply.text)
+        else:
+            sent_message = await bot.send_message(
+                chat_id=original_db_message["chat_id"],
+                text=reply.text
+            )
+
+        # 4. Извлекаем message_id отправленного сообщения
+        message_id = None
+        if hasattr(sent_message, 'message_id'):
+            message_id = sent_message.message_id
+        elif hasattr(sent_message, 'id'):
+            message_id = sent_message.id
+        elif hasattr(sent_message, 'mid'):
+            message_id = sent_message.mid
+
+        # 5. Сохраняем ответ в БД с указанием reply_to_message_id
+        conn = db_connect()
+        try:
+            conn.execute("INSERT OR IGNORE INTO chats (chat_id) VALUES (?)", (original_db_message["chat_id"],))
+            conn.execute("""
+                INSERT OR REPLACE INTO messages 
+                (message_id, chat_id, from_user, name, text, timestamp_ms, is_read, reply_to_message_id) 
+                VALUES (?, ?, ?, ?, ?, ?, ?, ?)
+            """, (
+                message_id,
+                original_db_message["chat_id"],
+                "operator",
+                "Оператор",
+                reply.text,
+                int(time.time() * 1000),
+                True,
+                reply.reply_to_message_id
+            ))
+            conn.commit()
+        finally:
+            conn.close()
+
+        # 6. Рассылаем через WebSocket с полем message_id и reply_to_message_id
+        await broadcast_message(original_db_message["chat_id"], {
+            "type": "new_message",
+            "chat_id": original_db_message["chat_id"],
+            "message_id": message_id,
+            "from_user": "operator",
+            "name": "Оператор",
+            "text": reply.text,
+            "timestamp_ms": int(time.time() * 1000),
+            "is_read": True,
+            "reply_to_message_id": reply.reply_to_message_id
+        })
+
+        logger.info(f"Ответ успешно отправлен на сообщение {reply.reply_to_message_id}")
+
+        return JSONResponse({
+            "status": "success",
+            "message_id": message_id,
+            "text": reply.text
+        })
+
+    except Exception as e:
+        logger.error(f"Ошибка при отправке ответа: {e}")
+        raise HTTPException(status_code=500, detail=str(e))

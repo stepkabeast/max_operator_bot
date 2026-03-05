@@ -12,6 +12,11 @@ let lastHeartbeat = Date.now();
 let connectionLostTimer = null;
 let isPollingActive = false; // Флаг для отслеживания активности polling
 let isReconnecting = false;   // Флаг для предотвращения множественных попыток переподключения
+let currentReplyTarget = {
+    messageId: null,
+    userName: null,
+    text: null
+};
 
 // Функция обновления статуса подключения
 function updateConnectionStatus(status, message) {
@@ -468,6 +473,32 @@ function isScrolledToBottom(element) {
     return element.scrollHeight - element.scrollTop - element.clientHeight < 50;
 }
 
+
+function setReplyTarget(messageId, userName, text) {
+    currentReplyTarget = { messageId, userName, text };
+    showReplyIndicator();
+}
+
+function showReplyIndicator() {
+    // Показываем индикатор в поле ввода, что мы отвечаем на сообщение
+    const replyIndicator = document.getElementById('reply-indicator');
+    if (replyIndicator) {
+        replyIndicator.style.display = 'flex';
+        replyIndicator.innerHTML = `
+            <span>Ответ на сообщение от ${currentReplyTarget.userName}: ${currentReplyTarget.text.substring(0, 30)}...</span>
+            <button onclick="cancelReply()">✕</button>
+        `;
+    }
+}
+
+function cancelReply() {
+    currentReplyTarget = { messageId: null, userName: null, text: null };
+    const replyIndicator = document.getElementById('reply-indicator');
+    if (replyIndicator) {
+        replyIndicator.style.display = 'none';
+    }
+}
+
 // Добавить сообщение в DOM
 function appendMessage(msg, isUnread = false) {
     const container = document.getElementById("chat-user");
@@ -477,8 +508,9 @@ function appendMessage(msg, isUnread = false) {
 
     const div = document.createElement("div");
     div.className = "message";
+    div.setAttribute("data-message-id", msg.message_id);  // сохраняем ID
 
-    // Определяем, кто отправитель, и добавляем соответствующий класс
+    // Определяем отправителя
     if (msg.from_user === 'operator') {
         div.classList.add('message-operator');
     } else {
@@ -488,6 +520,16 @@ function appendMessage(msg, isUnread = false) {
     if (isUnread) {
         div.classList.add("unread");
         div.setAttribute("data-timestamp", msg.timestamp_ms);
+    }
+
+    // Если это ответ, показываем цитату
+    if (msg.reply_to_message_id) {
+        const replyBlock = document.createElement("div");
+        replyBlock.className = "reply-block";
+        // Здесь можно было бы подгрузить текст оригинального сообщения,
+        // но для простоты покажем заглушку с id.
+        replyBlock.innerHTML = `<span>↩ Ответ на сообщение</span>`;
+        div.appendChild(replyBlock);
     }
 
     // Отправитель
@@ -510,13 +552,26 @@ function appendMessage(msg, isUnread = false) {
     timeDiv.className = "timestamp";
     timeDiv.textContent = new Date(msg.timestamp_ms).toLocaleTimeString();
 
+    // Кнопка ответа (появляется при наведении)
+    const replyButton = document.createElement("button");
+    replyButton.className = "reply-button";
+    replyButton.textContent = "Ответить";
+    replyButton.onclick = (e) => {
+        e.stopPropagation();
+        setReplyTarget(msg.message_id, msg.name || msg.from_user, msg.text);
+    };
+
     // Собираем сообщение
     div.appendChild(fromDiv);
+    if (msg.reply_to_message_id) {
+        // Цитата уже добавлена выше, но можно вставить и после fromDiv
+    }
     div.appendChild(textDiv);
     div.appendChild(timeDiv);
+    div.appendChild(replyButton);
     container.appendChild(div);
 
-    // Автоскролл, если пользователь был внизу или сообщение от оператора
+    // Автоскролл
     if (wasAtBottom || msg.from_user === 'operator') {
         container.scrollTop = container.scrollHeight;
     }
@@ -693,9 +748,8 @@ document.addEventListener('visibilitychange', () => {
 });
 
 // Отправка формы
-document.addEventListener("DOMContentLoaded", function(){
+document.addEventListener("DOMContentLoaded", function() {
     console.log("DOM загружен");
-
     // Проверяем здоровье сервера при загрузке
     checkServerHealth();
 
@@ -704,15 +758,38 @@ document.addEventListener("DOMContentLoaded", function(){
         replyForm.onsubmit = async (event) => {
             event.preventDefault();
             const formData = new FormData(event.target);
+            const text = formData.get('text');
+            const chatId = document.getElementById("current-chat-id").value;
+
+            if (!chatId) return;
 
             try {
-                const response = await fetch('/send', {
-                    method: 'POST',
-                    body: formData
-                });
+                let response;
+                if (currentReplyTarget.messageId) {
+                    // Отправляем как ответ
+                    response = await fetch('/api/replyMessage', {
+                        method: 'POST',
+                        headers: {
+                            'Content-Type': 'application/json',
+                            'X-Operator-Secret': 'your-secret-here'  // замените на реальный секрет
+                        },
+                        body: JSON.stringify({
+                            reply_to_message_id: currentReplyTarget.messageId,
+                            text: text,
+                            chat_id: chatId
+                        })
+                    });
+                } else {
+                    // Обычное сообщение
+                    response = await fetch('/send', {
+                        method: 'POST',
+                        body: formData
+                    });
+                }
 
                 if (response.ok) {
                     document.getElementById("reply-text").value = '';
+                    cancelReply();  // сбрасываем состояние ответа
                     showTemporaryNotification('Сообщение отправлено', 'success');
                 } else {
                     const error = await response.json();
@@ -724,7 +801,6 @@ document.addEventListener("DOMContentLoaded", function(){
             }
         };
     }
-
     loadChats();
     connectChatsSSE();
     startHealthCheck();

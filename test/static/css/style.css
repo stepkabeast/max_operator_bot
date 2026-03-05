@@ -215,6 +215,7 @@ body, html {
     transition: all 0.2s;
     clear: both;           /* предотвращает налезание float */
     word-wrap: break-word;
+    position: relative;
 }
 
 .message-operator {
@@ -627,4 +628,65 @@ body, html {
     .chat-list {
         padding-top: 50px;
     }
+}
+
+
+/* Кнопка ответа */
+.reply-button {
+    display: none;
+    position: absolute;
+    top: 8px;
+    right: 8px;
+    background: #0078ff;
+    color: white;
+    border: none;
+    border-radius: 4px;
+    padding: 4px 8px;
+    font-size: 12px;
+    cursor: pointer;
+    opacity: 0.8;
+    transition: opacity 0.2s;
+}
+
+.message:hover .reply-button {
+    display: block;
+}
+
+.reply-button:hover {
+    opacity: 1;
+}
+
+/* Блок цитаты */
+.reply-block {
+    background-color: rgba(0,0,0,0.05);
+    border-left: 3px solid #0078ff;
+    padding: 6px 10px;
+    margin-bottom: 8px;
+    font-size: 14px;
+    color: #555;
+    border-radius: 4px;
+}
+
+/* Индикатор ответа */
+#reply-indicator {
+    background-color: #e3f2fd;
+    border-radius: 8px;
+    padding: 8px 12px;
+    margin-bottom: 10px;
+    font-size: 14px;
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+}
+
+#reply-indicator button {
+    background: none;
+    border: none;
+    font-size: 18px;
+    cursor: pointer;
+    color: #666;
+}
+
+#reply-indicator button:hover {
+    color: #000;
 }

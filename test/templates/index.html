@@ -26,6 +26,10 @@
 
             <!-- Форма ответа -->
             <form id="reply-form" style="display: none;">
+                <div id="reply-indicator" style="display: none; align-items: center; gap: 10px; padding: 8px; background: #f0f0f0; border-radius: 8px; margin-bottom: 8px;">
+                    <span style="flex: 1;"></span>
+                    <button style="background: none; border: none; cursor: pointer; font-size: 18px;">✕</button>
+                </div>
                 <input type="hidden" id="current-chat-id" name="chat_id" /> <!-- Добавлен name -->
                 <textarea id="reply-text" name="text" placeholder="Введите ответ..." required></textarea>
                 <button type="submit">Отправить</button>
