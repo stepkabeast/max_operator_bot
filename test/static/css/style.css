@@ -656,7 +656,6 @@ body, html {
     opacity: 1;
 }
 
-/* Блок цитаты */
 .reply-block {
     background-color: rgba(0,0,0,0.05);
     border-left: 3px solid #0078ff;
@@ -665,6 +664,12 @@ body, html {
     font-size: 14px;
     color: #555;
     border-radius: 4px;
+    cursor: pointer;
+    transition: background-color 0.2s;
+}
+
+.reply-block:hover {
+    background-color: rgba(0,120,255,0.1);
 }
 
 /* Индикатор ответа */

@@ -305,12 +305,51 @@ async def send_message(
 ):
     """Отправить сообщение от оператора (обычное, не ответ)"""
     try:
-        message_id = f"operator_{int(time.time() * 1000)}"
+        # 1. Отправляем через MAX API и получаем объект сообщения
+        sent_message = await bot.send_message(chat_id=chat_id, text=text)
+        logger.info(f"send_message: ответ от MAX API = {sent_message}, тип = {type(sent_message)}")
+
+        # 2. Извлекаем реальный message_id из ответа MAX API
+        real_message_id = None
+
+        # Проверяем различные места, где может лежать ID
+        if hasattr(sent_message, 'mid'):
+            real_message_id = sent_message.mid
+            logger.info(f"Использую sent_message.mid = {real_message_id}")
+        elif hasattr(sent_message, 'message_id'):
+            real_message_id = sent_message.message_id
+            logger.info(f"Использую sent_message.message_id = {real_message_id}")
+        elif hasattr(sent_message, 'id'):
+            real_message_id = sent_message.id
+            logger.info(f"Использую sent_message.id = {real_message_id}")
+        elif hasattr(sent_message, 'message') and hasattr(sent_message.message, 'body') and hasattr(sent_message.message.body, 'mid'):
+            real_message_id = sent_message.message.body.mid
+            logger.info(f"Использую sent_message.message.body.mid = {real_message_id}")
+        elif isinstance(sent_message, dict):
+            # Если вдруг вернулся словарь
+            if 'mid' in sent_message:
+                real_message_id = sent_message['mid']
+                logger.info(f"Использую sent_message['mid'] = {real_message_id}")
+            elif 'message_id' in sent_message:
+                real_message_id = sent_message['message_id']
+                logger.info(f"Использую sent_message['message_id'] = {real_message_id}")
+            elif 'id' in sent_message:
+                real_message_id = sent_message['id']
+                logger.info(f"Использую sent_message['id'] = {real_message_id}")
+            elif 'message' in sent_message and isinstance(sent_message['message'], dict):
+                msg = sent_message['message']
+                if 'body' in msg and isinstance(msg['body'], dict) and 'mid' in msg['body']:
+                    real_message_id = msg['body']['mid']
+                    logger.info(f"Использую sent_message['message']['body']['mid'] = {real_message_id}")
+
+        if not real_message_id:
+            # Запасной вариант, если ID не найден
+            real_message_id = f"operator_{int(time.time() * 1000)}"
+            logger.warning(f"Не удалось получить реальный message_id, использую локальный: {real_message_id}")
+
         timestamp_ms = int(time.time() * 1000)
 
-        await bot.send_message(chat_id=chat_id, text=text)
-        logger.info("Оператор отправил: {} -> {}", chat_id, text)
-
+        # 3. Сохраняем в БД с реальным message_id
         conn = db_connect()
         try:
             conn.execute("INSERT OR IGNORE INTO chats (chat_id) VALUES (?)", (chat_id,))
@@ -318,16 +357,18 @@ async def send_message(
                 INSERT OR REPLACE INTO messages 
                 (message_id, chat_id, from_user, name, text, timestamp_ms, is_read) 
                 VALUES (?, ?, ?, ?, ?, ?, ?)
-            """, (message_id, chat_id, from_user, user_name, text, timestamp_ms, is_read))
+            """, (real_message_id, chat_id, from_user, user_name, text, timestamp_ms, is_read))
             conn.commit()
         except Exception as e:
             logger.error("Ошибка при сохранении в БД: {}", e)
         finally:
             conn.close()
 
+        # 4. Рассылаем через WebSocket с реальным message_id
         await broadcast_message(chat_id, {
             "type": "new_message",
             "chat_id": chat_id,
+            "message_id": real_message_id,
             "from_user": from_user,
             "name": user_name,
             "text": text,
@@ -339,8 +380,6 @@ async def send_message(
     except Exception as e:
         logger.error("Ошибка отправки: {}", e)
         return JSONResponse({"status": "error", "message": str(e)}, status_code=500)
-
-
 @app.get("/")
 def root(request: Request):
     """Главная страница"""

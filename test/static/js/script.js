@@ -508,7 +508,7 @@ function appendMessage(msg, isUnread = false) {
 
     const div = document.createElement("div");
     div.className = "message";
-    div.setAttribute("data-message-id", msg.message_id);  // сохраняем ID
+    div.setAttribute("data-message-id", msg.message_id);
 
     // Определяем отправителя
     if (msg.from_user === 'operator') {
@@ -526,9 +526,15 @@ function appendMessage(msg, isUnread = false) {
     if (msg.reply_to_message_id) {
         const replyBlock = document.createElement("div");
         replyBlock.className = "reply-block";
-        // Здесь можно было бы подгрузить текст оригинального сообщения,
-        // но для простоты покажем заглушку с id.
+        replyBlock.setAttribute("data-reply-to", msg.reply_to_message_id);
         replyBlock.innerHTML = `<span>↩ Ответ на сообщение</span>`;
+
+        // Добавляем обработчик клика для перехода к исходному сообщению
+        replyBlock.addEventListener('click', (e) => {
+            e.stopPropagation();
+            scrollToMessage(msg.reply_to_message_id);
+        });
+
         div.appendChild(replyBlock);
     }
 
@@ -563,9 +569,6 @@ function appendMessage(msg, isUnread = false) {
 
     // Собираем сообщение
     div.appendChild(fromDiv);
-    if (msg.reply_to_message_id) {
-        // Цитата уже добавлена выше, но можно вставить и после fromDiv
-    }
     div.appendChild(textDiv);
     div.appendChild(timeDiv);
     div.appendChild(replyButton);
@@ -574,6 +577,23 @@ function appendMessage(msg, isUnread = false) {
     // Автоскролл
     if (wasAtBottom || msg.from_user === 'operator') {
         container.scrollTop = container.scrollHeight;
+    }
+}
+
+// Функция для прокрутки к сообщению по его message_id
+function scrollToMessage(messageId) {
+    const container = document.getElementById("chat-user");
+    const targetMessage = container.querySelector(`.message[data-message-id="${messageId}"]`);
+    if (targetMessage) {
+        targetMessage.scrollIntoView({ behavior: 'smooth', block: 'center' });
+        // Временная подсветка
+        targetMessage.style.transition = 'background-color 0.5s';
+        targetMessage.style.backgroundColor = '#ffffcc';
+        setTimeout(() => {
+            targetMessage.style.backgroundColor = '';
+        }, 1000);
+    } else {
+        console.log('Сообщение не найдено в DOM');
     }
 }
 
