@@ -639,8 +639,6 @@ async def ping():
 async def reply_message(reply: ReplyRequest, request: Request):
     logger.info(f"Получен запрос на ответ: {reply}")
 
-    # Проверка секрета УДАЛЕНА
-
     try:
         # 1. Получаем оригинальное сообщение из БД
         original_db_message = await get_message_by_id(reply.reply_to_message_id)
@@ -672,14 +670,41 @@ async def reply_message(reply: ReplyRequest, request: Request):
                 text=reply.text
             )
 
-        # 4. Извлекаем message_id отправленного сообщения
+        logger.info(f"sent_message: {sent_message}, type: {type(sent_message)}")
+
+        # 4. Извлекаем реальный message_id отправленного сообщения
         message_id = None
         if hasattr(sent_message, 'message_id'):
             message_id = sent_message.message_id
+            logger.info(f"Got message_id from attribute: {message_id}")
         elif hasattr(sent_message, 'id'):
             message_id = sent_message.id
+            logger.info(f"Got id from attribute: {message_id}")
         elif hasattr(sent_message, 'mid'):
             message_id = sent_message.mid
+            logger.info(f"Got mid from attribute: {message_id}")
+        elif hasattr(sent_message, 'message') and hasattr(sent_message.message, 'body') and hasattr(sent_message.message.body, 'mid'):
+            message_id = sent_message.message.body.mid
+            logger.info(f"Got message.body.mid: {message_id}")
+        elif isinstance(sent_message, dict):
+            if 'mid' in sent_message:
+                message_id = sent_message['mid']
+                logger.info(f"Got dict['mid']: {message_id}")
+            elif 'message_id' in sent_message:
+                message_id = sent_message['message_id']
+                logger.info(f"Got dict['message_id']: {message_id}")
+            elif 'id' in sent_message:
+                message_id = sent_message['id']
+                logger.info(f"Got dict['id']: {message_id}")
+            elif 'message' in sent_message and isinstance(sent_message['message'], dict):
+                msg = sent_message['message']
+                if 'body' in msg and isinstance(msg['body'], dict) and 'mid' in msg['body']:
+                    message_id = msg['body']['mid']
+                    logger.info(f"Got dict['message']['body']['mid']: {message_id}")
+
+        if not message_id:
+            logger.error("Не удалось извлечь message_id из ответа!")
+            raise HTTPException(status_code=500, detail="Failed to extract message_id from sent message")
 
         # 5. Сохраняем ответ в БД с указанием reply_to_message_id
         conn = db_connect()
@@ -700,6 +725,10 @@ async def reply_message(reply: ReplyRequest, request: Request):
                 reply.reply_to_message_id
             ))
             conn.commit()
+            logger.info(f"Ответ сохранён в БД с message_id={message_id}")
+        except Exception as e:
+            logger.error(f"Ошибка при сохранении ответа в БД: {e}")
+            raise HTTPException(status_code=500, detail="Database error")
         finally:
             conn.close()
 
@@ -724,6 +753,8 @@ async def reply_message(reply: ReplyRequest, request: Request):
             "text": reply.text
         })
 
+    except HTTPException:
+        raise
     except Exception as e:
         logger.error(f"Ошибка при отправке ответа: {e}")
         raise HTTPException(status_code=500, detail=str(e))
