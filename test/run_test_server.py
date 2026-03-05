@@ -34,7 +34,7 @@ WEBHOOK_URL = "https://dauntlessly-improved-whiting.cloudpub.ru/webhook"
 TEMPLATES_DIR = BASE_DIR / "templates"
 STATIC_DIR = BASE_DIR / "static"
 
-dp.message_created()(lambda event: handle_message(event, dp))
+#dp.message_created()(lambda event: handle_message(event, dp))
 
 logger.info("Вебхук установлен")
 
@@ -45,27 +45,66 @@ async def lifespan(app: FastAPI):
     await bot.subscribe_webhook(url=WEBHOOK_URL)
     logger.info(f"Вебхук установлен на {WEBHOOK_URL}")
 
-    # Проверяем и добавляем колонки, если их нет
+    # Инициализация базы данных
     try:
         conn = sqlite3.connect(DB_PATH)
         cursor = conn.cursor()
+
+        # Создаём таблицу chats, если её нет
+        cursor.execute("""
+            CREATE TABLE IF NOT EXISTS chats (
+                chat_id INTEGER PRIMARY KEY,
+                chat_type TEXT,
+                chat_title TEXT
+            )
+        """)
+
+        # Создаём таблицу messages с базовыми колонками (если не существует)
+        cursor.execute("""
+            CREATE TABLE IF NOT EXISTS messages (
+                message_id VARCHAR(255) PRIMARY KEY,
+                chat_id BIGINT NOT NULL,
+                from_user VARCHAR(255) NOT NULL,
+                text TEXT NOT NULL,
+                timestamp_ms BIGINT NOT NULL,
+                created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+                name TEXT,
+                FOREIGN KEY (chat_id) REFERENCES chats(chat_id) ON DELETE CASCADE
+            )
+        """)
+
+        # Добавляем недостающие колонки в messages
         cursor.execute("PRAGMA table_info(messages)")
-        columns = [column[1] for column in cursor.fetchall()]
+        existing_columns = [col[1] for col in cursor.fetchall()]
 
-        if 'is_read' not in columns:
-            logger.info("Добавляем колонку is_read в таблицу messages")
-            cursor.execute("ALTER TABLE messages ADD COLUMN is_read BOOLEAN DEFAULT FALSE")
-            conn.commit()
-            logger.success("Колонка is_read успешно добавлена")
+        columns_to_add = [
+            ('is_read', 'BOOLEAN DEFAULT FALSE'),
+            ('reply_to_message_id', 'TEXT'),
+            ('chat_type', 'TEXT'),
+            ('chat_title', 'TEXT'),
+            ('sender_id', 'TEXT'),
+            ('sender_name', 'TEXT')
+        ]
 
-        # ADDED: Добавляем колонку reply_to_message_id
-        if 'reply_to_message_id' not in columns:
-            logger.info("Добавляем колонку reply_to_message_id в таблицу messages")
-            cursor.execute("ALTER TABLE messages ADD COLUMN reply_to_message_id TEXT")
+        for col_name, col_def in columns_to_add:
+            if col_name not in existing_columns:
+                logger.info(f"Добавляем колонку {col_name} в таблицу messages")
+                cursor.execute(f"ALTER TABLE messages ADD COLUMN {col_name} {col_def}")
+                conn.commit()
+                logger.success(f"Колонка {col_name} успешно добавлена")
+
+        # Добавляем колонки в chats (если нужно)
+        cursor.execute("PRAGMA table_info(chats)")
+        chat_columns = [col[1] for col in cursor.fetchall()]
+        if 'chat_type' not in chat_columns:
+            cursor.execute("ALTER TABLE chats ADD COLUMN chat_type TEXT")
             conn.commit()
-            logger.success("Колонка reply_to_message_id успешно добавлена")
+        if 'chat_title' not in chat_columns:
+            cursor.execute("ALTER TABLE chats ADD COLUMN chat_title TEXT")
+            conn.commit()
+
     except Exception as e:
-        logger.error("Ошибка при проверке/добавлении колонок: {}", e)
+        logger.error("Ошибка при инициализации БД: {}", e)
     finally:
         conn.close()
 
@@ -239,7 +278,8 @@ def get_messages(chat_id: int):
     conn = db_connect()
     try:
         rows = conn.execute("""
-            SELECT message_id, from_user, text, timestamp_ms, name, is_read, reply_to_message_id
+            SELECT message_id, from_user, text, timestamp_ms, name, is_read, 
+                   reply_to_message_id, chat_type, chat_title, sender_id
             FROM messages
             WHERE chat_id = ?
             ORDER BY timestamp_ms ASC
@@ -259,19 +299,20 @@ def get_chats():
     conn = db_connect()
     try:
         chats = conn.execute("""
-            SELECT
+            SELECT 
                 c.chat_id,
-                COALESCE(
-                    (SELECT name FROM messages WHERE chat_id = c.chat_id AND name IS NOT NULL LIMIT 1),
-                    'Клиент ' || c.chat_id
-                ) as user_name,
+                COALESCE(c.chat_title, 
+                    (SELECT name FROM messages WHERE chat_id = c.chat_id AND name IS NOT NULL ORDER BY timestamp_ms ASC LIMIT 1),
+                    'Чат ' || c.chat_id
+                ) as chat_name,
                 MAX(m.timestamp_ms) as last_msg_time,
                 (SELECT COUNT(*)
                  FROM messages
                  WHERE chat_id = c.chat_id
                    AND from_user != 'operator'
                    AND is_read = FALSE
-                ) as unread_count
+                ) as unread_count,
+                c.chat_type
             FROM chats c
             LEFT JOIN messages m ON c.chat_id = m.chat_id
             GROUP BY c.chat_id
@@ -282,18 +323,17 @@ def get_chats():
         for row in chats:
             result.append({
                 "chat_id": row["chat_id"],
-                "user_name": row["user_name"],
+                "chat_name": row["chat_name"],
                 "last_msg_time": row["last_msg_time"] or 0,
-                "unread_count": row["unread_count"] or 0
+                "unread_count": row["unread_count"] or 0,
+                "chat_type": row["chat_type"] or "dialog"
             })
-
         return {"status": "ok", "chats": result}
     except Exception as e:
         logger.error("Ошибка при загрузке чатов: {}", e)
         return {"status": "error", "message": str(e)}
     finally:
         conn.close()
-
 
 @app.post("/send")
 async def send_message(
@@ -394,10 +434,36 @@ async def webhook_handler(request: Request):
         logger.info("Получено сообщение:")
         pprint.pprint(data)
 
+        # Извлечение основных полей
         message_id = data["message"]["body"]["mid"]
-        chat_id = data["message"]["recipient"]["chat_id"]
-        from_user = data["message"]["recipient"]["user_id"]
-        user_name = data["message"]["sender"]["name"]
+
+        # Информация о получателе (чат)
+        recipient = data["message"]["recipient"]
+        chat_id = recipient["chat_id"]
+        chat_type = recipient.get("chat_type", "dialog")  # dialog, group, channel
+
+        # Информация об отправителе
+        sender = data["message"]["sender"]
+        from_user = str(sender["user_id"])  # ID отправителя
+        user_name = sender.get("name", "Пользователь")
+
+        # Пытаемся получить название чата из данных вебхука
+        chat_title = None
+        if chat_type != "dialog" and "chat_title" in data["message"]:
+            chat_title = data["message"]["chat_title"]
+        elif "title" in recipient:
+            chat_title = recipient.get("title")
+
+        # Если это групповой чат и название не получено, запрашиваем через API
+        if chat_type != "dialog" and not chat_title:
+            try:
+                chat_info = await bot.get_chat_by_id(chat_id)
+                if chat_info and hasattr(chat_info, 'title'):
+                    chat_title = chat_info.title
+                    logger.info(f"Получено название группы через API: {chat_title}")
+            except Exception as e:
+                logger.error(f"Не удалось получить название чата {chat_id} через API: {e}")
+
         text = data["message"]["body"]["text"]
         timestamp_ms = data["timestamp"]
 
@@ -407,24 +473,54 @@ async def webhook_handler(request: Request):
 
         conn = db_connect()
         try:
-            conn.execute("INSERT OR IGNORE INTO chats (chat_id) VALUES (?)", (chat_id,))
+            # Вставляем информацию о чате
+            conn.execute("""
+                INSERT OR IGNORE INTO chats (chat_id) VALUES (?)
+            """, (chat_id,))
+
+            # Обновляем тип и название чата
+            conn.execute("""
+                UPDATE chats
+                SET chat_type = ?, chat_title = ?
+                WHERE chat_id = ?
+            """, (chat_type, chat_title, chat_id))
+
+            # Сохраняем сообщение
             conn.execute("""
                 INSERT OR REPLACE INTO messages 
-                (message_id, chat_id, from_user, text, timestamp_ms, name, is_read) 
-                VALUES (?, ?, ?, ?, ?, ?, ?)
-            """, (message_id, chat_id, from_user, text, timestamp_ms, user_name, False))
+                (message_id, chat_id, from_user, text, timestamp_ms, name, is_read, chat_type, chat_title, sender_id) 
+                VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+            """, (
+                message_id,
+                chat_id,
+                from_user,
+                text,
+                timestamp_ms,
+                user_name,
+                False,
+                chat_type,
+                chat_title,
+                from_user
+            ))
+
             conn.commit()
 
+            # Отправляем через WebSocket
             await broadcast_message(chat_id, {
                 "type": "new_message",
                 "chat_id": chat_id,
+                "message_id": message_id,
                 "from_user": from_user,
                 "name": user_name,
                 "text": text,
                 "timestamp_ms": timestamp_ms,
-                "is_read": False
+                "is_read": False,
+                "chat_type": chat_type,
+                "chat_title": chat_title
             })
-            logger.success("Сообщение сохранено: {} -> {}", chat_id, text)
+
+            logger.success(f"Сообщение сохранено: чат {chat_id} ({chat_type}) от {user_name}: {text}")
+
         except Exception as e:
             logger.error("Ошибка записи в БД: {}", e)
         finally:
@@ -435,7 +531,6 @@ async def webhook_handler(request: Request):
     except Exception as e:
         logger.error("Ошибка обработки вебхука: {}", e)
         return JSONResponse({"status": "error", "message": str(e)}, status_code=400)
-
 
 @app.post("/mark_read/{chat_id}")
 async def mark_messages_read(chat_id: int, request: Request = None):
@@ -632,3 +727,25 @@ async def reply_message(reply: ReplyRequest, request: Request):
     except Exception as e:
         logger.error(f"Ошибка при отправке ответа: {e}")
         raise HTTPException(status_code=500, detail=str(e))
+
+
+@app.get("/chat_info/{chat_id}")
+def get_chat_info(chat_id: int):
+    """Получить информацию о чате"""
+    conn = db_connect()
+    try:
+        row = conn.execute("""
+                           SELECT chat_id, chat_type, chat_title
+                           FROM chats
+                           WHERE chat_id = ?
+                           """, (chat_id,)).fetchone()
+
+        if row:
+            return {"status": "ok", "chat_info": dict(row)}
+        else:
+            return {"status": "ok", "chat_info": {"chat_id": chat_id, "chat_type": "unknown"}}
+    except Exception as e:
+        logger.error("Ошибка при получении информации о чате: {}", e)
+        return {"status": "error", "message": str(e)}
+    finally:
+        conn.close()

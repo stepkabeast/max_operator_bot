@@ -10,6 +10,7 @@ class IncomingMessage(BaseModel):
     user_name: str
     text: str
     timestamp: datetime = Field(default_factory=datetime.now)
+    chat_name: str
 
 class ReplyRequest(BaseModel):
     """Модель запроса на отправку ответа от оператора"""
@@ -28,3 +29,4 @@ class MessageResponse(BaseModel):
     user_name: str
     text: str
     timestamp: str
+    chat_name: str

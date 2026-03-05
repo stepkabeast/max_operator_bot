@@ -20,18 +20,22 @@ async def handle_message(event, dp):
     try:
         chat = await dp.bot.get_chat_by_id(chat_id)
         chat_name = chat.title
+        logger.info("Название чата: ", chat_name)
         if chat_name is None or chat_name.strip() == "":
             chat_name = f"{user_name} {user_surname}"
     except Exception as e:
         logger.error(f"Не удалось получить название чата {chat_id}: {e}")
         chat_name = f"{user_name} {user_surname}"
 
+
+
     # Получаем ID сообщения из body.mid (это строка)
     message_id = event.message.body.mid
 
     # Данные отправителя
-    user_id = event.from_user.user_id
-    user_name = event.from_user.first_name
+    #user_id = event.from_user.user_id
+    #user_name = event.from_user.first_name
+    #chat_name = event.from_user
 
     # Текст сообщения
     text = event.message.body.text or ""
@@ -47,7 +51,8 @@ async def handle_message(event, dp):
         user_id=user_id,
         user_name=user_name,
         text=text,
-        timestamp=timestamp
+        timestamp=timestamp,
+        chat_name=chat_name
     )
     # Добавляем название чата в данные сообщения
     msg_data_dict = msg_data.dict()

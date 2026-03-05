@@ -826,14 +826,10 @@ document.addEventListener("DOMContentLoaded", function() {
 });
 
 // Загрузка списка чатов
+
 async function loadChats() {
     try {
         const res = await fetch("/chats");
-
-        if (!res.ok) {
-            throw new Error(`HTTP error! status: ${res.status}`);
-        }
-
         const data = await res.json();
 
         const list = document.getElementById("chats");
@@ -842,7 +838,16 @@ async function loadChats() {
         if (data.chats && data.chats.length > 0) {
             data.chats.forEach(chat => {
                 const li = document.createElement("li");
-                li.textContent = chat.user_name || `Чат ${chat.chat_id}`;
+
+                // Для групповых чатов показываем название группы и иконку
+                let chatDisplayName = chat.chat_name;
+                if (chat.chat_type === 'group') {
+                    chatDisplayName = '👥 ' + chatDisplayName;
+                } else if (chat.chat_type === 'channel') {
+                    chatDisplayName = '📢 ' + chatDisplayName;
+                }
+
+                li.textContent = chatDisplayName;
                 li.setAttribute('data-chat-id', chat.chat_id);
                 li.onclick = () => openChat(chat.chat_id);
 
@@ -865,7 +870,6 @@ async function loadChats() {
     } catch (error) {
         console.error("Ошибка загрузки чатов:", error);
         showTemporaryNotification('Ошибка загрузки списка чатов', 'error');
-        updateConnectionStatus('error', 'Ошибка загрузки данных');
     }
 }
 
