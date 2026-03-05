@@ -480,13 +480,12 @@ function setReplyTarget(messageId, userName, text) {
 }
 
 function showReplyIndicator() {
-    // Показываем индикатор в поле ввода, что мы отвечаем на сообщение
     const replyIndicator = document.getElementById('reply-indicator');
     if (replyIndicator) {
         replyIndicator.style.display = 'flex';
         replyIndicator.innerHTML = `
             <span>Ответ на сообщение от ${currentReplyTarget.userName}: ${currentReplyTarget.text.substring(0, 30)}...</span>
-            <button onclick="cancelReply()">✕</button>
+            <button type="button" onclick="cancelReply()">✕</button>
         `;
     }
 }
