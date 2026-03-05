@@ -44,6 +44,10 @@ body, html {
     font-size: 18px;
     font-weight: 500;
     transition: background 0.2s;
+    position: relative;
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
 }
 
 .chat-list li:hover {
@@ -54,6 +58,115 @@ body, html {
     background: #0066cc;
     color: white;
     font-weight: 600;
+}
+
+/* === Стили для непрочитанных сообщений === */
+.message.unread {
+    background-color: rgba(0, 120, 255, 0.1);
+    border-left: 4px solid #0078ff;
+    animation: pulse 2s infinite;
+}
+
+@keyframes pulse {
+    0% {
+        background-color: rgba(0, 120, 255, 0.1);
+    }
+    50% {
+        background-color: rgba(0, 120, 255, 0.2);
+    }
+    100% {
+        background-color: rgba(0, 120, 255, 0.1);
+    }
+}
+
+/* Бейдж с количеством непрочитанных в списке чатов */
+.unread-badge {
+    background-color: #ff4444;
+    color: white;
+    border-radius: 50%;
+    padding: 4px 8px;
+    font-size: 13px;
+    font-weight: bold;
+    min-width: 24px;
+    height: 24px;
+    text-align: center;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    margin-left: 8px;
+    box-shadow: 0 2px 4px rgba(255, 68, 68, 0.3);
+    animation: fadeIn 0.3s;
+}
+
+/* Маленький бейдж в заголовке чата */
+.unread-badge-small {
+    background-color: #ff4444;
+    color: white;
+    border-radius: 50%;
+    padding: 2px 6px;
+    font-size: 11px;
+    font-weight: bold;
+    min-width: 20px;
+    height: 20px;
+    text-align: center;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    margin-left: 8px;
+    vertical-align: middle;
+    box-shadow: 0 2px 4px rgba(255, 68, 68, 0.3);
+}
+
+/* Подсветка чата с новым сообщением */
+.chat-list li.has-new-message {
+    background-color: #fff3e0;
+    animation: highlight 1s;
+    position: relative;
+}
+
+.chat-list li.has-new-message::after {
+    content: '';
+    position: absolute;
+    top: 50%;
+    right: 45px;
+    transform: translateY(-50%);
+    width: 8px;
+    height: 8px;
+    background-color: #ff4444;
+    border-radius: 50%;
+    animation: blink 1s infinite;
+}
+
+@keyframes blink {
+    0%, 100% {
+        opacity: 1;
+    }
+    50% {
+        opacity: 0.3;
+    }
+}
+
+@keyframes highlight {
+    0% {
+        background-color: #fff3e0;
+    }
+    50% {
+        background-color: #ffe0b2;
+    }
+    100% {
+        background-color: #fff3e0;
+    }
+}
+
+@keyframes fadeIn {
+    from {
+        opacity: 0;
+        transform: scale(0.8);
+    }
+    to {
+        opacity: 1;
+        transform: scale(1);
+    }
 }
 
 /* === Окно чата === */
@@ -74,6 +187,17 @@ body, html {
     margin-bottom: 16px;
     background: #fff;
     font-size: 17px;
+    scroll-behavior: smooth;
+}
+
+/* Заголовок чата с именем и счетчиком */
+#chat-user .chat-header {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    padding-bottom: 10px;
+    margin-bottom: 10px;
+    border-bottom: 1px solid #eee;
 }
 
 .message {
@@ -83,6 +207,11 @@ body, html {
     border-bottom: 1px solid #eee;
     background-color: #f9f9f9;
     font-size: 18px;
+    transition: all 0.2s;
+}
+
+.message:hover {
+    box-shadow: 0 2px 8px rgba(0,0,0,0.1);
 }
 
 .from {
@@ -97,6 +226,7 @@ body, html {
     margin-top: 6px;
     font-size: 18px;
     line-height: 1.5;
+    word-wrap: break-word;
 }
 
 /* === Форма ответа === */
@@ -118,6 +248,13 @@ body, html {
     line-height: 1.4;
     background: #fff;
     color: #333;
+    transition: border-color 0.2s;
+}
+
+#reply-form textarea:focus {
+    outline: none;
+    border-color: #0066cc;
+    box-shadow: 0 0 0 3px rgba(0,102,204,0.1);
 }
 
 #reply-form button {
@@ -131,12 +268,34 @@ body, html {
     font-weight: 600;
     min-width: 110px;
     white-space: nowrap;
+    transition: background 0.2s, transform 0.1s;
 }
 
 #reply-form button:hover {
     background: #0055aa;
 }
 
+#reply-form button:active {
+    transform: scale(0.98);
+}
+
+/* Индикатор загрузки */
+.loading {
+    text-align: center;
+    padding: 20px;
+    color: #999;
+    font-style: italic;
+}
+
+/* Сообщение об ошибке */
+.error-message {
+    background-color: #ffebee;
+    color: #c62828;
+    padding: 10px;
+    border-radius: 8px;
+    margin: 10px 0;
+    text-align: center;
+}
 
 /* =============== МОБИЛЬНЫЕ ЭКРАНЫ =============== */
 
@@ -195,6 +354,13 @@ body, html {
         font-size: 22px;
         margin-top: 8px;
     }
+
+    .unread-badge {
+        padding: 4px 8px;
+        font-size: 14px;
+        min-width: 26px;
+        height: 26px;
+    }
 }
 
 /* Для маленьких смартфонов (до 480px) — МАКСИМАЛЬНЫЙ РАЗМЕР */
@@ -248,6 +414,20 @@ body, html {
     .chat-window {
         padding: 16px;
     }
+
+    .unread-badge {
+        padding: 4px 10px;
+        font-size: 16px;
+        min-width: 30px;
+        height: 30px;
+    }
+
+    .unread-badge-small {
+        padding: 3px 8px;
+        font-size: 13px;
+        min-width: 24px;
+        height: 24px;
+    }
 }
 
 /* Для iPhone 5/SE и других узких экранов */
@@ -265,4 +445,46 @@ body, html {
         font-size: 22px !important;
         padding: 20px !important;
     }
+
+    .unread-badge {
+        font-size: 14px !important;
+        min-width: 26px !important;
+        height: 26px !important;
+    }
+}
+
+/* Стили для скроллбара (опционально) */
+#chat-user::-webkit-scrollbar {
+    width: 8px;
+}
+
+#chat-user::-webkit-scrollbar-track {
+    background: #f1f1f1;
+    border-radius: 4px;
+}
+
+#chat-user::-webkit-scrollbar-thumb {
+    background: #888;
+    border-radius: 4px;
+}
+
+#chat-user::-webkit-scrollbar-thumb:hover {
+    background: #555;
+}
+
+.chat-list::-webkit-scrollbar {
+    width: 6px;
+}
+
+.chat-list::-webkit-scrollbar-track {
+    background: #f1f1f1;
+}
+
+.chat-list::-webkit-scrollbar-thumb {
+    background: #aaa;
+    border-radius: 3px;
+}
+
+.chat-list::-webkit-scrollbar-thumb:hover {
+    background: #888;
 }
