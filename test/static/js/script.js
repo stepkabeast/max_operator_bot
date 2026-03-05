@@ -90,7 +90,14 @@ function connectWebSocket(chatId) {
                 const data = JSON.parse(event.data);
                 console.log("Получено сообщение от чата:", data);
 
+                // ВАЖНО: Проверяем, что сообщение предназначено для текущего открытого чата
                 if (data.type === "new_message") {
+                    // Проверяем chat_id в сообщении, если он есть
+                    if (data.chat_id && data.chat_id != currentChatId) {
+                        console.log(`Сообщение для чата ${data.chat_id}, игнорируем в чате ${currentChatId}`);
+                        return;
+                    }
+
                     appendMessage(data, data.is_read === false);
                     if (data.from_user !== 'operator' && data.is_read === false) {
                         unreadMessages.add(data.timestamp_ms);
@@ -152,7 +159,10 @@ function updateCurrentChatUnreadCount(count) {
         let userName = `Чат ${currentChatId}`;
         const chatItem = document.querySelector(`#chats li[data-chat-id="${currentChatId}"]`);
         if (chatItem) {
-            userName = chatItem.textContent.replace(/[0-9]+$/, '').trim();
+            // Извлекаем имя без учета цифр в конце
+            const fullText = chatItem.textContent;
+            // Убираем цифры в конце (счетчик)
+            userName = fullText.replace(/\d+$/, '').trim();
         }
 
         // Обновляем заголовок
@@ -173,6 +183,10 @@ function updateCurrentChatUnreadCount(count) {
 // Добавить сообщение в DOM
 function appendMessage(msg, isUnread = false) {
     const container = document.getElementById("chat-user");
+
+    // Проверяем, что контейнер существует и это правильный чат
+    if (!container) return;
+
     const div = document.createElement("div");
     div.className = "message";
     if (isUnread) {
@@ -256,6 +270,12 @@ async function markMessagesAsReadOnServer(chatId, timestamps) {
 // Открыть чат
 async function openChat(chatId) {
     console.log("Открываем чат:", chatId);
+
+    // Закрываем предыдущее WebSocket соединение
+    if (ws) {
+        ws.close();
+        ws = null;
+    }
 
     currentChatId = chatId;
     document.getElementById("current-chat-id").value = chatId;

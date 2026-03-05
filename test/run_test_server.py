@@ -304,6 +304,7 @@ async def send_message(
         # Рассылаем через WebSocket
         await broadcast_message(chat_id, {
             "type": "new_message",
+            "chat_id": chat_id,  # Добавьте эту строку
             "from_user": from_user,
             "name": user_name,
             "text": text,
@@ -360,6 +361,7 @@ async def webhook_handler(request: Request):
             # Рассылаем через WebSocket с is_read = False
             await broadcast_message(chat_id, {
                 "type": "new_message",
+                "chat_id": chat_id,  # Добавьте эту строку
                 "from_user": from_user,
                 "name": user_name,
                 "text": text,
