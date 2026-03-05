@@ -5,6 +5,7 @@ let unreadMessages = new Set();
 let isScrolling = false;
 let scrollTimeout;
 let pollingInterval = null;
+let userScrolled = false; // Флаг, указывающий, что пользователь прокрутил вручную
 
 // Подключение к SSE для списка чатов
 function connectChatsSSE() {
@@ -90,9 +91,8 @@ function connectWebSocket(chatId) {
                 const data = JSON.parse(event.data);
                 console.log("Получено сообщение от чата:", data);
 
-                // ВАЖНО: Проверяем, что сообщение предназначено для текущего открытого чата
+                // Проверяем, что сообщение предназначено для текущего открытого чата
                 if (data.type === "new_message") {
-                    // Проверяем chat_id в сообщении, если он есть
                     if (data.chat_id && data.chat_id != currentChatId) {
                         console.log(`Сообщение для чата ${data.chat_id}, игнорируем в чате ${currentChatId}`);
                         return;
@@ -166,9 +166,9 @@ function updateCurrentChatUnreadCount(count) {
         }
 
         // Обновляем заголовок
-        const headerDiv = document.createElement('div');
-        headerDiv.className = 'chat-header';
-        headerDiv.innerHTML = `${userName} ${count > 0 ? `<span class="unread-badge-small">${count}</span>` : ''}`;
+        //const headerDiv = document.createElement('div');
+        //headerDiv.className = 'chat-header';
+        // headerDiv.innerHTML = `${userName} ${count > 0 ? `<span class="unread-badge-small">${count}</span>` : ''}`;
 
         // Вставляем заголовок в начало контейнера если его нет
         if (!chatUserDiv.querySelector('.chat-header')) {
@@ -180,12 +180,21 @@ function updateCurrentChatUnreadCount(count) {
     }
 }
 
-// Добавить сообщение в DOM
+// Функция для проверки, находится ли скролл внизу
+function isScrolledToBottom(element) {
+    // Добавляем небольшой допуск в 50px для учета погрешности
+    return element.scrollHeight - element.scrollTop - element.clientHeight < 50;
+}
+
+// Добавить сообщение в DOM - ИСПРАВЛЕННАЯ ВЕРСИЯ
 function appendMessage(msg, isUnread = false) {
     const container = document.getElementById("chat-user");
 
     // Проверяем, что контейнер существует и это правильный чат
     if (!container) return;
+
+    // Проверяем, был ли пользователь внизу перед добавлением сообщения
+    const wasAtBottom = isScrolledToBottom(container);
 
     const div = document.createElement("div");
     div.className = "message";
@@ -216,7 +225,11 @@ function appendMessage(msg, isUnread = false) {
     div.appendChild(textDiv);
     container.appendChild(div);
 
-    container.scrollTop = container.scrollHeight;
+    // Автоматически скроллим вниз ТОЛЬКО если пользователь был внизу
+    // ИЛИ если сообщение от самого оператора (он отправил и хочет видеть результат)
+    if (wasAtBottom || msg.from_user === 'operator') {
+        container.scrollTop = container.scrollHeight;
+    }
 }
 
 // Проверка видимости непрочитанных сообщений
@@ -298,6 +311,11 @@ async function openChat(chatId) {
                     unreadMessages.add(msg.timestamp_ms);
                 }
             });
+
+            // При открытии чата всегда скроллим вниз, чтобы видеть последние сообщения
+            setTimeout(() => {
+                container.scrollTop = container.scrollHeight;
+            }, 100);
         } else {
             container.textContent = "Нет сообщений.";
         }
@@ -305,7 +323,7 @@ async function openChat(chatId) {
         // Подключаем WebSocket для этого чата
         connectWebSocket(chatId);
 
-        // Добавляем обработчик скролла
+        // Добавляем обработчик скролла для отслеживания ручной прокрутки
         container.addEventListener('scroll', () => {
             if (!isScrolling) {
                 isScrolling = true;
