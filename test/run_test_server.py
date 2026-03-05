@@ -482,3 +482,8 @@ def get_total_unread():
         return {"status": "error", "message": str(e)}
     finally:
         conn.close()
+
+@app.get("/ping")
+async def ping():
+    """Эндпоинт для проверки соединения"""
+    return {"status": "ok", "timestamp": time.time()}

@@ -5,30 +5,229 @@ let unreadMessages = new Set();
 let isScrolling = false;
 let scrollTimeout;
 let pollingInterval = null;
-let userScrolled = false; // Флаг, указывающий, что пользователь прокрутил вручную
+let reconnectAttempts = 0;
+const MAX_RECONNECT_ATTEMPTS = 5;
+let healthCheckInterval = null;
+let lastHeartbeat = Date.now();
+let connectionLostTimer = null;
+let isPollingActive = false; // Флаг для отслеживания активности polling
+let isReconnecting = false;   // Флаг для предотвращения множественных попыток переподключения
+
+// Функция обновления статуса подключения
+function updateConnectionStatus(status, message) {
+    const statusDiv = document.getElementById('connectionStatus');
+    const indicator = document.getElementById('statusIndicator');
+    const statusText = document.getElementById('statusText');
+
+    if (!statusDiv || !indicator || !statusText) return;
+
+    // Удаляем старые классы
+    indicator.classList.remove('connected', 'disconnected', 'connecting');
+
+    switch(status) {
+        case 'connected':
+            indicator.classList.add('connected');
+            statusText.textContent = message || 'Подключено к серверу';
+            statusDiv.style.backgroundColor = '#e8f5e8';
+            reconnectAttempts = 0;
+            isReconnecting = false;
+            // Отменяем таймер потери соединения
+            if (connectionLostTimer) {
+                clearTimeout(connectionLostTimer);
+                connectionLostTimer = null;
+            }
+            break;
+        case 'disconnected':
+            indicator.classList.add('disconnected');
+            statusText.textContent = message || 'Отключено от сервера';
+            statusDiv.style.backgroundColor = '#ffebee';
+            break;
+        case 'connecting':
+            indicator.classList.add('connecting');
+            statusText.textContent = message || 'Подключение...';
+            statusDiv.style.backgroundColor = '#fff8e1';
+            break;
+        case 'error':
+            indicator.classList.add('disconnected');
+            statusText.textContent = message || 'Ошибка подключения';
+            statusDiv.style.backgroundColor = '#ffebee';
+            break;
+    }
+}
+
+// Функция для проверки доступности сервера
+async function checkServerHealth() {
+    // Если уже идет процесс переподключения, не запускаем новый
+    if (isReconnecting) {
+        console.log('Переподключение уже выполняется, пропускаем...');
+        return false;
+    }
+
+    const controller = new AbortController();
+    const timeoutId = setTimeout(() => controller.abort(), 5000); // Таймаут 5 секунд
+
+    try {
+        const response = await fetch('/chats', {
+            method: 'GET',
+            headers: {
+                'Cache-Control': 'no-cache',
+                'Pragma': 'no-cache'
+            },
+            signal: controller.signal
+        });
+
+        clearTimeout(timeoutId);
+
+        if (response.ok) {
+            // Сервер доступен
+            if (eventSource && eventSource.readyState === EventSource.CLOSED) {
+                // Если SSE отключен, но сервер доступен, пробуем переподключить
+                connectChatsSSE();
+            }
+            updateConnectionStatus('connected', 'Сервер доступен');
+
+            // Останавливаем polling если он был запущен
+            stopHttpPolling();
+
+            return true;
+        } else {
+            throw new Error(`Сервер вернул ошибку: ${response.status}`);
+        }
+    } catch (error) {
+        clearTimeout(timeoutId);
+
+        if (error.name === 'AbortError') {
+            console.error('Таймаут проверки сервера');
+            updateConnectionStatus('error', 'Сервер не отвечает (таймаут)');
+        } else {
+            console.error('Ошибка проверки сервера:', error);
+            updateConnectionStatus('error', 'Сервер недоступен');
+        }
+
+        // Если сервер недоступен, пробуем переподключить SSE
+        if (eventSource) {
+            eventSource.close();
+            eventSource = null;
+        }
+
+        // Запускаем HTTP polling как запасной вариант (только если он еще не запущен)
+        if (!isPollingActive) {
+            startHttpPolling();
+        }
+
+        return false;
+    }
+}
+
+// Функция остановки HTTP polling
+function stopHttpPolling() {
+    if (pollingInterval) {
+        console.log('Остановка HTTP polling');
+        clearInterval(pollingInterval);
+        pollingInterval = null;
+        isPollingActive = false;
+    }
+}
+
+// Периодическая проверка здоровья сервера
+function startHealthCheck() {
+    if (healthCheckInterval) {
+        clearInterval(healthCheckInterval);
+    }
+
+    // Проверяем каждые 10 секунд
+    healthCheckInterval = setInterval(async () => {
+        // Если есть активное SSE соединение, используем пинг
+        if (eventSource && eventSource.readyState === EventSource.OPEN) {
+            await pingServer();
+
+            // Если давно не было heartbeat, проверяем соединение
+            if (Date.now() - lastHeartbeat > 15000) {
+                console.log('Нет heartbeat, проверяем соединение...');
+                checkServerHealth();
+            }
+        } else {
+            // Если SSE нет, проверяем сервер напрямую
+            await checkServerHealth();
+        }
+    }, 10000);
+
+    // Также проверяем при восстановлении соединения
+    window.addEventListener('online', () => {
+        console.log('Соединение восстановлено');
+        checkServerHealth();
+    });
+}
+
+async function pingServer() {
+    try {
+        const controller = new AbortController();
+        const timeoutId = setTimeout(() => controller.abort(), 3000);
+
+        const response = await fetch('/ping', {
+            method: 'GET',
+            headers: {
+                'Cache-Control': 'no-cache'
+            },
+            signal: controller.signal
+        });
+
+        clearTimeout(timeoutId);
+
+        if (response.ok) {
+            lastHeartbeat = Date.now();
+            if (eventSource && eventSource.readyState === EventSource.OPEN) {
+                updateConnectionStatus('connected', 'Сервер доступен');
+            }
+            return true;
+        } else {
+            throw new Error('Ping failed');
+        }
+    } catch (error) {
+        console.error('Ping error:', error);
+        // Если пинг не прошел, проверяем здоровье сервера
+        checkServerHealth();
+        return false;
+    }
+}
 
 // Подключение к SSE для списка чатов
 function connectChatsSSE() {
+    // Предотвращаем множественные попытки подключения
+    if (isReconnecting) {
+        console.log('Уже выполняется переподключение, пропускаем...');
+        return;
+    }
+
     const sseUrl = `${window.location.protocol}//${window.location.host}/sse/chats`;
     console.log("Подключение к SSE чатов:", sseUrl);
+
+    updateConnectionStatus('connecting', 'Подключение к серверу...');
+    isReconnecting = true;
 
     try {
         if (eventSource) {
             eventSource.close();
+            eventSource = null;
         }
 
         eventSource = new EventSource(sseUrl);
 
         eventSource.onopen = () => {
             console.log("SSE для чатов подключён");
+            updateConnectionStatus('connected', 'Подключено к серверу');
+            reconnectAttempts = 0;
+            lastHeartbeat = Date.now();
+            isReconnecting = false;
+
             // Останавливаем polling если он был запущен
-            if (pollingInterval) {
-                clearInterval(pollingInterval);
-                pollingInterval = null;
-            }
+            stopHttpPolling();
         };
 
         eventSource.onmessage = (event) => {
+            // Обновляем heartbeat при получении любого сообщения
+            lastHeartbeat = Date.now();
+
             try {
                 const data = JSON.parse(event.data);
                 console.log("Получено сообщение от SSE:", data);
@@ -43,27 +242,91 @@ function connectChatsSSE() {
 
         eventSource.onerror = (error) => {
             console.error("Ошибка SSE для чатов:", error);
-            eventSource.close();
-            // Переключаемся на HTTP polling
-            startHttpPolling();
-            // Пробуем переподключиться через 5 секунд
-            setTimeout(connectChatsSSE, 5000);
+
+            // Проверяем состояние соединения
+            if (eventSource.readyState === EventSource.CLOSED) {
+                console.log("SSE соединение закрыто");
+                updateConnectionStatus('disconnected', 'Соединение потеряно');
+
+                reconnectAttempts++;
+
+                if (reconnectAttempts > MAX_RECONNECT_ATTEMPTS) {
+                    updateConnectionStatus('error', 'Не удалось подключиться к серверу');
+                    isReconnecting = false;
+                    // Переключаемся на HTTP polling
+                    if (!isPollingActive) {
+                        startHttpPolling();
+                    }
+                } else {
+                    updateConnectionStatus('connecting', `Переподключение... (попытка ${reconnectAttempts}/${MAX_RECONNECT_ATTEMPTS})`);
+
+                    // Проверяем, доступен ли сервер
+                    checkServerHealth().then(isAvailable => {
+                        if (isAvailable) {
+                            // Если сервер доступен, пробуем переподключить SSE
+                            const delay = Math.min(1000 * Math.pow(2, reconnectAttempts), 30000);
+                            setTimeout(() => {
+                                isReconnecting = false; // Сбрасываем флаг перед новой попыткой
+                                connectChatsSSE();
+                            }, delay);
+                        } else {
+                            isReconnecting = false;
+                        }
+                    });
+                }
+            } else if (eventSource.readyState === EventSource.CONNECTING) {
+                updateConnectionStatus('connecting', 'Переподключение...');
+            }
         };
 
     } catch (error) {
         console.error("Не удалось создать SSE:", error);
-        startHttpPolling();
+        updateConnectionStatus('error', 'Ошибка создания подключения');
+        isReconnecting = false;
+        if (!isPollingActive) {
+            startHttpPolling();
+        }
     }
 }
 
 // Запуск HTTP polling как запасной вариант
 function startHttpPolling() {
-    if (!pollingInterval) {
-        console.log("Запуск HTTP polling");
-        pollingInterval = setInterval(() => {
-            loadChats();
-        }, 5000);
+    if (isPollingActive) {
+        console.log('HTTP polling уже активен');
+        return;
     }
+
+    console.log("Запуск HTTP polling");
+    isPollingActive = true;
+    updateConnectionStatus('connecting', 'Используется резервное подключение...');
+
+    // Сразу проверяем сервер
+    checkServerHealth().then(isAvailable => {
+        if (isAvailable) {
+            // Если сервер доступен, запускаем polling для загрузки чатов
+            pollingInterval = setInterval(async () => {
+                if (!isPollingActive) {
+                    clearInterval(pollingInterval);
+                    return;
+                }
+
+                const isServerAvailable = await checkServerHealth();
+                if (isServerAvailable) {
+                    loadChats();
+                    updateConnectionStatus('connected', 'Резервное подключение');
+                }
+            }, 5000);
+        } else {
+            // Если сервер недоступен, просто проверяем его доступность через интервал
+            pollingInterval = setInterval(async () => {
+                if (!isPollingActive) {
+                    clearInterval(pollingInterval);
+                    return;
+                }
+                await checkServerHealth();
+            }, 5000);
+        }
+    });
 }
 
 // Подключение к WebSocket конкретного чата
@@ -91,7 +354,6 @@ function connectWebSocket(chatId) {
                 const data = JSON.parse(event.data);
                 console.log("Получено сообщение от чата:", data);
 
-                // Проверяем, что сообщение предназначено для текущего открытого чата
                 if (data.type === "new_message") {
                     if (data.chat_id && data.chat_id != currentChatId) {
                         console.log(`Сообщение для чата ${data.chat_id}, игнорируем в чате ${currentChatId}`);
@@ -116,14 +378,147 @@ function connectWebSocket(chatId) {
 
         ws.onerror = (error) => {
             console.error(`Ошибка WebSocket чата ${chatId}:`, error);
+            showTemporaryNotification('Ошибка соединения с чатом', 'error');
         };
 
         ws.onclose = (event) => {
             console.log(`WebSocket чата ${chatId} закрыт, код:`, event.code);
-            setTimeout(() => connectWebSocket(chatId), 3000);
+            // Пытаемся переподключиться только если чат все еще активен
+            if (currentChatId === chatId) {
+                setTimeout(() => connectWebSocket(chatId), 3000);
+            }
         };
     } catch (error) {
         console.error("Не удалось создать WebSocket чата:", error);
+    }
+}
+
+// Функция для показа временных уведомлений
+function showTemporaryNotification(message, type = 'info') {
+    let notification = document.getElementById('temporary-notification');
+    if (!notification) {
+        notification = document.createElement('div');
+        notification.id = 'temporary-notification';
+        notification.style.cssText = `
+            position: fixed;
+            bottom: 20px;
+            right: 20px;
+            padding: 12px 20px;
+            border-radius: 8px;
+            background: white;
+            box-shadow: 0 4px 12px rgba(0,0,0,0.15);
+            z-index: 1001;
+            animation: slideIn 0.3s ease;
+            max-width: 300px;
+        `;
+        document.body.appendChild(notification);
+    }
+
+    const colors = {
+        error: '#f44336',
+        warning: '#ff9800',
+        success: '#4CAF50',
+        info: '#2196F3'
+    };
+
+    notification.style.borderLeft = `4px solid ${colors[type] || colors.info}`;
+    notification.textContent = message;
+
+    setTimeout(() => {
+        if (notification && notification.parentNode) {
+            notification.style.animation = 'slideOut 0.3s ease';
+            setTimeout(() => {
+                if (notification && notification.parentNode) {
+                    notification.parentNode.removeChild(notification);
+                }
+            }, 300);
+        }
+    }, 3000);
+}
+
+// Добавляем CSS для анимаций уведомлений
+const style = document.createElement('style');
+style.textContent = `
+    @keyframes slideIn {
+        from {
+            transform: translateX(100%);
+            opacity: 0;
+        }
+        to {
+            transform: translateX(0);
+            opacity: 1;
+        }
+    }
+    
+    @keyframes slideOut {
+        from {
+            transform: translateX(0);
+            opacity: 1;
+        }
+        to {
+            transform: translateX(100%);
+            opacity: 0;
+        }
+    }
+`;
+document.head.appendChild(style);
+
+// Функция для проверки, находится ли скролл внизу
+function isScrolledToBottom(element) {
+    return element.scrollHeight - element.scrollTop - element.clientHeight < 50;
+}
+
+// Добавить сообщение в DOM
+function appendMessage(msg, isUnread = false) {
+    const container = document.getElementById("chat-user");
+    if (!container) return;
+
+    const wasAtBottom = isScrolledToBottom(container);
+
+    const div = document.createElement("div");
+    div.className = "message";
+
+    // Определяем, кто отправитель, и добавляем соответствующий класс
+    if (msg.from_user === 'operator') {
+        div.classList.add('message-operator');
+    } else {
+        div.classList.add('message-client');
+    }
+
+    if (isUnread) {
+        div.classList.add("unread");
+        div.setAttribute("data-timestamp", msg.timestamp_ms);
+    }
+
+    // Отправитель
+    const fromDiv = document.createElement("div");
+    fromDiv.className = "from";
+    fromDiv.textContent = msg.name || msg.from_user;
+
+    // Текст сообщения
+    const textDiv = document.createElement("div");
+    textDiv.className = "text";
+    let text = msg.text
+        .replace(/&/g, '&amp;')
+        .replace(/</g, '&lt;')
+        .replace(/>/g, '&gt;')
+        .replace(/\n/g, '<br>');
+    textDiv.innerHTML = text;
+
+    // Время
+    const timeDiv = document.createElement("div");
+    timeDiv.className = "timestamp";
+    timeDiv.textContent = new Date(msg.timestamp_ms).toLocaleTimeString();
+
+    // Собираем сообщение
+    div.appendChild(fromDiv);
+    div.appendChild(textDiv);
+    div.appendChild(timeDiv);
+    container.appendChild(div);
+
+    // Автоскролл, если пользователь был внизу или сообщение от оператора
+    if (wasAtBottom || msg.from_user === 'operator') {
+        container.scrollTop = container.scrollHeight;
     }
 }
 
@@ -132,7 +527,6 @@ function updateChatUnreadCount(chatId, count) {
     const chatItems = document.querySelectorAll('#chats li');
     chatItems.forEach(li => {
         if (li.getAttribute('data-chat-id') == chatId) {
-            // Удаляем старый счетчик если есть
             const oldBadge = li.querySelector('.unread-badge');
             if (oldBadge) oldBadge.remove();
 
@@ -143,7 +537,6 @@ function updateChatUnreadCount(chatId, count) {
                 li.appendChild(badge);
             }
 
-            // Если это текущий открытый чат, обновляем и заголовок
             if (currentChatId == chatId) {
                 updateCurrentChatUnreadCount(count);
             }
@@ -155,80 +548,26 @@ function updateChatUnreadCount(chatId, count) {
 function updateCurrentChatUnreadCount(count) {
     const chatUserDiv = document.getElementById('chat-user');
     if (chatUserDiv && currentChatId) {
-        // Находим имя пользователя
         let userName = `Чат ${currentChatId}`;
         const chatItem = document.querySelector(`#chats li[data-chat-id="${currentChatId}"]`);
         if (chatItem) {
-            // Извлекаем имя без учета цифр в конце
             const fullText = chatItem.textContent;
-            // Убираем цифры в конце (счетчик)
             userName = fullText.replace(/\d+$/, '').trim();
         }
 
-        // Обновляем заголовок
-        //const headerDiv = document.createElement('div');
-        //headerDiv.className = 'chat-header';
-        // headerDiv.innerHTML = `${userName} ${count > 0 ? `<span class="unread-badge-small">${count}</span>` : ''}`;
-
-        // Вставляем заголовок в начало контейнера если его нет
-        if (!chatUserDiv.querySelector('.chat-header')) {
-            chatUserDiv.insertBefore(headerDiv, chatUserDiv.firstChild);
-        } else {
-            const oldHeader = chatUserDiv.querySelector('.chat-header');
-            oldHeader.innerHTML = `${userName} ${count > 0 ? `<span class="unread-badge-small">${count}</span>` : ''}`;
+        // Удаляем старый заголовок если есть
+        const oldHeader = chatUserDiv.querySelector('.chat-header');
+        if (oldHeader) {
+            oldHeader.remove();
         }
-    }
-}
 
-// Функция для проверки, находится ли скролл внизу
-function isScrolledToBottom(element) {
-    // Добавляем небольшой допуск в 50px для учета погрешности
-    return element.scrollHeight - element.scrollTop - element.clientHeight < 50;
-}
+        // Создаем новый заголовок
+        const headerDiv = document.createElement('div');
+        headerDiv.className = 'chat-header';
+        headerDiv.innerHTML = `${userName} ${count > 0 ? `<span class="unread-badge-small">${count}</span>` : ''}`;
 
-// Добавить сообщение в DOM - ИСПРАВЛЕННАЯ ВЕРСИЯ
-function appendMessage(msg, isUnread = false) {
-    const container = document.getElementById("chat-user");
-
-    // Проверяем, что контейнер существует и это правильный чат
-    if (!container) return;
-
-    // Проверяем, был ли пользователь внизу перед добавлением сообщения
-    const wasAtBottom = isScrolledToBottom(container);
-
-    const div = document.createElement("div");
-    div.className = "message";
-    if (isUnread) {
-        div.classList.add("unread");
-        div.setAttribute("data-timestamp", msg.timestamp_ms);
-    }
-
-    const fromDiv = document.createElement("div");
-    fromDiv.className = "from";
-    fromDiv.textContent = msg.name || msg.from_user;
-
-    const small = document.createElement("small");
-    small.textContent = " " + new Date(msg.timestamp_ms).toLocaleTimeString();
-    fromDiv.appendChild(small);
-
-    const textDiv = document.createElement("div");
-    textDiv.className = "text";
-
-    let text = msg.text
-        .replace(/&/g, '&amp;')
-        .replace(/</g, '&lt;')
-        .replace(/>/g, '&gt;')
-        .replace(/\n/g, '<br>');
-
-    textDiv.innerHTML = text;
-    div.appendChild(fromDiv);
-    div.appendChild(textDiv);
-    container.appendChild(div);
-
-    // Автоматически скроллим вниз ТОЛЬКО если пользователь был внизу
-    // ИЛИ если сообщение от самого оператора (он отправил и хочет видеть результат)
-    if (wasAtBottom || msg.from_user === 'operator') {
-        container.scrollTop = container.scrollHeight;
+        // Вставляем заголовок в начало контейнера
+        chatUserDiv.insertBefore(headerDiv, chatUserDiv.firstChild);
     }
 }
 
@@ -245,7 +584,6 @@ function checkVisibleUnreadMessages() {
 
     unreadElements.forEach(el => {
         const rect = el.getBoundingClientRect();
-        // Проверяем, видно ли сообщение в контейнере
         if (rect.top >= containerRect.top && rect.bottom <= containerRect.bottom) {
             messagesToMark.push(el.getAttribute('data-timestamp'));
             el.classList.remove('unread');
@@ -277,6 +615,7 @@ async function markMessagesAsReadOnServer(chatId, timestamps) {
         }
     } catch (err) {
         console.error('Ошибка при отметке прочитанных:', err);
+        showTemporaryNotification('Ошибка при отметке сообщений', 'error');
     }
 }
 
@@ -284,7 +623,6 @@ async function markMessagesAsReadOnServer(chatId, timestamps) {
 async function openChat(chatId) {
     console.log("Открываем чат:", chatId);
 
-    // Закрываем предыдущее WebSocket соединение
     if (ws) {
         ws.close();
         ws = null;
@@ -296,6 +634,11 @@ async function openChat(chatId) {
 
     try {
         const res = await fetch(`/messages/${chatId}`);
+
+        if (!res.ok) {
+            throw new Error(`HTTP error! status: ${res.status}`);
+        }
+
         const data = await res.json();
 
         const container = document.getElementById("chat-user");
@@ -312,7 +655,6 @@ async function openChat(chatId) {
                 }
             });
 
-            // При открытии чата всегда скроллим вниз, чтобы видеть последние сообщения
             setTimeout(() => {
                 container.scrollTop = container.scrollHeight;
             }, 100);
@@ -320,10 +662,8 @@ async function openChat(chatId) {
             container.textContent = "Нет сообщений.";
         }
 
-        // Подключаем WebSocket для этого чата
         connectWebSocket(chatId);
 
-        // Добавляем обработчик скролла для отслеживания ручной прокрутки
         container.addEventListener('scroll', () => {
             if (!isScrolling) {
                 isScrolling = true;
@@ -335,20 +675,29 @@ async function openChat(chatId) {
             }, 100);
         });
 
-        // Проверяем видимые сообщения сразу после загрузки
         setTimeout(checkVisibleUnreadMessages, 500);
-
-        // Обновляем список чатов чтобы подсветить активный
         loadChats();
 
     } catch (error) {
         console.error("Ошибка загрузки сообщений:", error);
+        showTemporaryNotification('Ошибка загрузки сообщений', 'error');
+        updateConnectionStatus('error', 'Ошибка загрузки данных');
     }
 }
+
+document.addEventListener('visibilitychange', () => {
+    if (document.visibilityState === 'visible') {
+        console.log('Страница стала видимой, проверяем соединение');
+        checkServerHealth();
+    }
+});
 
 // Отправка формы
 document.addEventListener("DOMContentLoaded", function(){
     console.log("DOM загружен");
+
+    // Проверяем здоровье сервера при загрузке
+    checkServerHealth();
 
     var replyForm = document.getElementById("reply-form");
     if (replyForm) {
@@ -364,26 +713,32 @@ document.addEventListener("DOMContentLoaded", function(){
 
                 if (response.ok) {
                     document.getElementById("reply-text").value = '';
+                    showTemporaryNotification('Сообщение отправлено', 'success');
                 } else {
-                    alert("Ошибка отправки");
+                    const error = await response.json();
+                    throw new Error(error.message || 'Ошибка отправки');
                 }
             } catch (err) {
                 console.error("Ошибка отправки:", err);
+                showTemporaryNotification(err.message, 'error');
             }
         };
     }
 
-    // Загружаем список чатов
     loadChats();
-
-    // Подключаем SSE для списка чатов
     connectChatsSSE();
+    startHealthCheck();
 });
 
 // Загрузка списка чатов
 async function loadChats() {
     try {
         const res = await fetch("/chats");
+
+        if (!res.ok) {
+            throw new Error(`HTTP error! status: ${res.status}`);
+        }
+
         const data = await res.json();
 
         const list = document.getElementById("chats");
@@ -400,7 +755,6 @@ async function loadChats() {
                     li.classList.add("active");
                 }
 
-                // Добавляем счетчик непрочитанных если есть
                 if (chat.unread_count > 0) {
                     const badge = document.createElement('span');
                     badge.className = 'unread-badge';
@@ -415,6 +769,8 @@ async function loadChats() {
         }
     } catch (error) {
         console.error("Ошибка загрузки чатов:", error);
+        showTemporaryNotification('Ошибка загрузки списка чатов', 'error');
+        updateConnectionStatus('error', 'Ошибка загрузки данных');
     }
 }
 
@@ -426,7 +782,11 @@ window.addEventListener('beforeunload', function() {
     if (eventSource) {
         eventSource.close();
     }
-    if (pollingInterval) {
-        clearInterval(pollingInterval);
+    stopHttpPolling();
+    if (healthCheckInterval) {
+        clearInterval(healthCheckInterval);
+    }
+    if (connectionLostTimer) {
+        clearTimeout(connectionLostTimer);
     }
 });
